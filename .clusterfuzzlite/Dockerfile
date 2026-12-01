@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # ClusterFuzzLite build image. Base image pinned by digest (Scorecard
 # Pinned-Dependencies); Dependabot's docker ecosystem keeps it current.
-FROM gcr.io/oss-fuzz-base/base-builder-python@sha256:6ccbb6b02fcbb8e07d15680e933a6d835cdb579636032cec7d256d0f25d483e4
+FROM gcr.io/oss-fuzz-base/base-builder-python@sha256:febf673cdf02b4bce82d4fcc62e3fefcb3a8699e120f89ed65337a7c47782daa
 COPY . $SRC/yocto-security-tools
 WORKDIR $SRC/yocto-security-tools
 COPY .clusterfuzzlite/build.sh $SRC/
