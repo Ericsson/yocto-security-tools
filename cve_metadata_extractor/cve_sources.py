@@ -20,6 +20,11 @@ def load_cves_from_sources(cve_id,
         for recipe in yocto_data.get('package', []):
             if 'issue' not in recipe:
                 continue
+            # sbom-cve-check names the package after the recipe
+            # (linux-yocto, linux-fslc) and keeps linux_kernel in products
+            if any(p.get('product') in ('linux_kernel', 'linux_dummy')
+                   for p in recipe.get('products', [])):
+                continue
             for issue in recipe['issue']:
                 cve_id_key = issue.get('id')
                 if not cve_id_key:
