@@ -124,13 +124,34 @@ class TestAgentConfig:
         """Agent config tools match what the session uses."""
         config_path = _KIRO_CONFIG
         config = json.loads(config_path.read_text())
-        assert config['tools'] == ['fs_read', 'fs_write', 'execute_bash']
+        # V3 profile category tags (read/write/shell replace fs_read/fs_write/
+        # execute_bash, which V3 no longer accepts in ``tools``).
+        assert sorted(config['tools']) == ['read', 'shell', 'write']
+        # V3 equivalent of denyByDefault: a catch-all shell deny rule whose
+        # excludes are exactly the explicitly allowed commands.
+        rules = config['permissions']['rules']
+        shell_allow = next(r for r in rules
+                           if r['capability'] == 'shell' and r['effect'] == 'allow')
+        shell_deny = next(r for r in rules
+                          if r['capability'] == 'shell' and r['effect'] == 'deny')
+        assert shell_deny['match'] == ['*']
+        assert set(shell_allow['match']) <= set(shell_deny['exclude'])
         # execute_bash is deliberately excluded from allowedTools so that
         # toolsSettings.execute_bash.allowedCommands (a lower-priority rule)
         # actually gates bash commands instead of being shadowed by blanket
         # tool-level trust.
         assert config['allowedTools'] == ['fs_read', 'fs_write']
         assert config['toolsSettings']['execute_bash']['denyByDefault'] is True
+
+    @pytest.mark.parametrize('name', ['yocto-cve-backport',
+                                      'yocto-cve-backport-interactive'])
+    def test_packaged_agent_matches_workspace(self, name):
+        """The pip-shipped copy (cve_agent/agents/) must match .kiro/agents/,
+        otherwise non-editable installs silently install a stale agent."""
+        root = Path(__file__).resolve().parent.parent.parent
+        workspace = root / '.kiro' / 'agents' / f'{name}.json'
+        packaged = root / 'cve_agent' / 'agents' / f'{name}.json'
+        assert packaged.read_bytes() == workspace.read_bytes()
 
     @pytest.mark.skipif(not _KIRO_CONFIG.exists(),
                         reason="kiro agent config not installed")
