@@ -19,11 +19,15 @@ and classifies each CVE both judges rated as:
     from another's (for example ``stylistic`` vs ``meaningful``) -- this is
     the case worth a human looking at the diff.
 
-A CVE only one judge covered (not yet judged by the others, or a `no-patch`/
-`no-reference` short-circuit that still ran for every judge) is included only
-if every given CSV has a row for it; use ``--require-all`` (default) to drop
-the rest, or ``--allow-partial`` to compare on whatever subset each pair
-shares pairwise (summary only, no chart).
+By default a CVE is compared only if every judge rated it. With
+``--allow-partial`` a CVE at least two judges rated is kept too (e.g. one judge
+could not return a verdict), compared on the judges that did; the chart's
+footnote says how many such CVEs there are.
+
+To rate several candidate runs at once (e.g. two models' patches for the same
+CVEs, which can differ), give each judge one CSV per run, comma-separated and
+in the same order for every judge, and name the runs with ``--runs``. Each
+(run, CVE) pair is then one compared patch, so ``n`` counts patches.
 
 This is a standalone, dev-only tool. It is NOT part of the installed package
 and requires matplotlib, which is not a runtime dependency (see AGENTS.md
@@ -36,6 +40,11 @@ Usage:
         claude-sonnet-5.5=tests/integration/test-results/opus-run-merged-judge-sonnet/judge/judge_results.csv \\
         claude-opus-4.6=tests/integration/test-results/opus-run-merged-judge-opus46/judge/judge_results.csv \\
         --output judge_agreement.png
+
+    # Both runs' patches, one CSV per run per judge:
+    python3 tools/plot_judge_agreement.py --runs Qwen,Opus \\
+        claude-opus-5.5=qwen/judge/judge_results.csv,opus/judge/judge_results.csv \\
+        claude-sonnet-5.5=qwen-sonnet/judge/judge_results.csv,opus-sonnet/judge/judge_results.csv
 """
 from __future__ import annotations
 
@@ -99,8 +108,38 @@ def read_judge_csv(path: Path) -> dict[str, str]:
         return {row['cve_id']: row['judgment'] for row in reader if row['judgment']}
 
 
+def read_judge_csvs(paths: list[Path], runs: list[str] | None = None) -> dict[str, str]:
+    """Read one judge's CSVs, one per candidate run, into one verdict map.
+
+    Args:
+        paths: One ``judge_results.csv`` per run.
+        runs: Run names, one per path. With a single path and no names, keys
+            are bare CVE IDs; otherwise each key is ``"<run>/<cve_id>"`` so the
+            same CVE in two runs counts as two patches.
+
+    Returns:
+        ``{key: judgment}``.
+
+    Raises:
+        SystemExit: If the number of run names does not match the paths.
+    """
+    if runs is None:
+        if len(paths) == 1:
+            return read_judge_csv(paths[0])
+        runs = [f'run{i}' for i in range(1, len(paths) + 1)]
+    if len(runs) != len(paths):
+        raise SystemExit(f'error: {len(runs)} run names for {len(paths)} CSVs')
+    verdicts: dict[str, str] = {}
+    for run, path in zip(runs, paths, strict=True):
+        verdicts.update({f'{run}/{cve}': v for cve, v in read_judge_csv(path).items()})
+    return verdicts
+
+
 def parse_sources(specs: list[str]) -> list[tuple[str, Path]]:
     """Parse ``model=path`` arguments into ``(model, path)`` pairs.
+
+    ``path`` may hold several comma-separated CSVs (one per candidate run);
+    split it with :func:`split_paths`.
 
     Args:
         specs: Raw ``model=path`` strings from the command line.
@@ -141,7 +180,13 @@ def classify(verdicts: list[str]) -> str:
     return CAT_CONSENSUS
 
 
-def compare(sources: list[tuple[str, Path]], *, require_all: bool = True) -> dict[str, dict]:
+def split_paths(path: Path) -> list[Path]:
+    """Split a comma-separated source path into one path per run."""
+    return [Path(part) for part in str(path).split(',') if part]
+
+
+def compare(sources: list[tuple[str, Path]], *, require_all: bool = True,
+            runs: list[str] | None = None) -> dict[str, dict]:
     """Compare judge verdicts across sources for every shared CVE.
 
     Args:
@@ -149,12 +194,14 @@ def compare(sources: list[tuple[str, Path]], *, require_all: bool = True) -> dic
         require_all: Keep only CVEs every source judged. If ``False``, keep
             every CVE at least two sources judged (verdicts missing from a
             source are simply left out of that CVE's comparison).
+        runs: Candidate run names when each source holds one CSV per run
+            (see :func:`read_judge_csvs`).
 
     Returns:
         ``{cve_id: {"verdicts": {model: judgment}, "category": str}}``,
         sorted by ``cve_id``.
     """
-    per_model = {model: read_judge_csv(path) for model, path in sources}
+    per_model = {model: read_judge_csvs(split_paths(path), runs) for model, path in sources}
     all_cves: set[str] = set()
     for verdicts in per_model.values():
         all_cves |= verdicts.keys()
@@ -211,10 +258,14 @@ def plot_agreement(comparison: dict[str, dict], models: list[str], title: str,
         handles=[Patch(facecolor=CAT_COLORS[cat], label=f'{cat}: {count} ({100*count/total:.0f}%)')
                  for cat, count in bars],
         loc='lower right', fontsize=9, frameon=False)
+    partial = sum(1 for row in comparison.values() if len(row['verdicts']) < len(models))
+    partial_note = (f' {partial} rated by fewer than {len(models)} judges (the others could '
+                    'not return a verdict).' if partial else '')
     fig.text(0.01, 0.01,
               'Each judge compares the same candidate patch with the same human reference. '
               '"Disagreement" means the judges landed in different similarity groups '
-              '(equivalent / meaningfully different / not comparable) for the same CVE.',
+              '(equivalent / meaningfully different / not comparable) for the same CVE.'
+              + partial_note,
               fontsize=7.5, color='#555555', ha='left', va='bottom', wrap=True)
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     fig.savefig(out_path, dpi=150)
@@ -246,6 +297,9 @@ def main() -> None:
                         help='One judge_results.csv per model, as model=path')
     parser.add_argument('--allow-partial', action='store_true',
                         help='Keep CVEs at least two judges covered, not necessarily all')
+    parser.add_argument('--runs', metavar='NAME,NAME',
+                        help='Names of the candidate runs, when each MODEL=... gives one '
+                             'comma-separated CSV per run (same order for every judge)')
     parser.add_argument('--title', default='Judge agreement across models',
                         help='Chart title')
     parser.add_argument('-o', '--output', type=Path, default=Path('judge_agreement.png'),
@@ -256,7 +310,8 @@ def main() -> None:
 
     sources = parse_sources(args.sources)
     models = [model for model, _path in sources]
-    comparison = compare(sources, require_all=not args.allow_partial)
+    runs = args.runs.split(',') if args.runs else None
+    comparison = compare(sources, require_all=not args.allow_partial, runs=runs)
     if not comparison:
         sys.exit('error: no CVEs are judged by every given source')
 

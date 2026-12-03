@@ -285,8 +285,43 @@ class TestMajorityVerdict:
         with pytest.raises(ValueError, match='at least one verdict'):
             majority_verdict([])
 
+    def test_a_two_two_tie_goes_to_the_tie_breaker(self):
+        verdicts = ['stylistic', 'stylistic', 'meaningful', 'meaningful']
+        assert majority_verdict(verdicts, tie_break='stylistic') == 'stylistic'
+        assert majority_verdict(verdicts, tie_break='meaningful') == 'meaningful'
+
+    def test_the_tie_breaker_does_not_override_a_clear_majority(self):
+        verdicts = ['meaningful', 'meaningful', 'meaningful', 'stylistic']
+        assert majority_verdict(verdicts, tie_break='stylistic') == 'meaningful'
+
+    def test_a_tie_breaker_outside_the_tied_verdicts_falls_back_to_worst_ranked(self):
+        # 2-2 between identical and meaningful; the breaker said stylistic,
+        # which is not tied for first, so the worst-ranked tied verdict wins
+        verdicts = ['identical', 'identical', 'meaningful', 'meaningful']
+        assert majority_verdict(verdicts, tie_break='stylistic') == 'meaningful'
+
 
 class TestCombineJudges:
+    def test_a_four_judge_tie_is_broken_by_the_named_judge(self):
+        per_judge = {
+            'opus': {'CVE-1': {'judgment_a': 'stylistic', 'judgment_b': 'identical'}},
+            'sonnet': {'CVE-1': {'judgment_a': 'stylistic', 'judgment_b': 'identical'}},
+            'o46': {'CVE-1': {'judgment_a': 'meaningful', 'judgment_b': 'identical'}},
+            'qwen': {'CVE-1': {'judgment_a': 'meaningful', 'judgment_b': 'identical'}},
+        }
+        assert combine_judges(per_judge)['CVE-1']['judgment_a'] == 'meaningful'
+        combined = combine_judges(per_judge, tie_break='opus')
+        assert combined['CVE-1']['judgment_a'] == 'stylistic'
+        assert combined['CVE-1']['judgment_b'] == 'identical'
+
+    def test_a_tie_breaker_that_did_not_rate_the_cve_falls_back(self):
+        per_judge = {
+            'opus': {},
+            'sonnet': {'CVE-1': {'judgment_a': 'stylistic', 'judgment_b': 'identical'}},
+            'qwen': {'CVE-1': {'judgment_a': 'meaningful', 'judgment_b': 'identical'}},
+        }
+        assert combine_judges(per_judge, tie_break='opus')['CVE-1']['judgment_a'] == 'meaningful'
+
     def test_majority_per_cve_across_judges(self):
         per_judge = {
             'judge-x': {'CVE-1': {'judgment_a': 'identical', 'judgment_b': 'meaningful'}},
