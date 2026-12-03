@@ -37,6 +37,7 @@
 │   ├── session.py               # Guarded sessions (file-scope enforcement)
 │   ├── backend.py               # AIBackend interface + backend registry
 │   ├── kiro_backend.py          # KiroBackend (drives `kiro-cli`, default)
+│   ├── kiro_stream.py           # Console rendering of kiro-cli stream-json events
 │   ├── claude_backend.py        # ClaudeBackend (drives the `claude` CLI)
 │   ├── openai_backend.py        # Native OpenAI-compatible backend and config
 │   ├── openai_client.py         # Bounded Chat Completions transport
@@ -103,6 +104,7 @@ Each tool works independently. Chain via `--cve-info cve-metadata.json`.
 | `CVE_EXTRACTOR_CONFIG` | Override config.json path |
 | `CVE_TOOLS_DATA_DIR` | Override XDG data directory |
 | `CVE_TOOLS_CACHE_DIR` | Override XDG cache directory |
+| `CVE_AGENT_KIRO_ENGINE` | Pin the kiro-cli engine (`v2`/`v3`) for the kiro backend |
 | `CVE_AGENT_OPENAI_*` | Configure the native OpenAI-compatible backend |
 | `OPENAI_BASE_URL` | Standard fallback API root for the native backend |
 | `OPENAI_API_KEY` | Default optional native-backend API key variable |

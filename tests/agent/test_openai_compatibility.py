@@ -208,8 +208,11 @@ def test_backend_instruction_assembly_has_one_matching_tool_preamble():
     assert "`Bash`" not in native
 
     kiro = KiroBackend().assembled_instructions()
-    assert kiro.count("`fs_read`") == 1
-    assert kiro.count("`execute_bash`") == 1
+    # One preamble, naming the tools by role with both engines' names
+    # (V2 read/write/shell, V3 read_file/.../execute_bash) as examples.
+    assert kiro.count("You have three kinds of tools") == 1
+    assert "`shell`" in kiro and "`execute_bash`" in kiro
+    assert "whatever they are" in kiro
     assert "devtool build" in kiro
     assert "established `<agent_dir>/conclusion.json`" in kiro
 

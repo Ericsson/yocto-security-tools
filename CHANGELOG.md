@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   harnesses load them. The packaged copies in `cve_agent/agents/` are synced
   with `.kiro/agents/` (a test enforces it) and the checkout prompt path is now
   relative to the agent file.
+- **cve-agent**: The kiro backend logs which kiro-cli engine (V2/V3) a session
+  runs on, and `CVE_AGENT_KIRO_ENGINE=v2|v3` pins it via `--agent-engine`.
+- **cve-agent**: Headless kiro sessions use kiro-cli's `stream-json` output
+  when available and render it in the V2 engine's text format (each command
+  and its output, file reads, line-numbered edit diffs, per-tool timings, the
+  reply and the credits line), plus the model's reasoning; the V3 text output
+  showed only the tool name. Credits are read from the stream, so they are
+  reported on V3 again.
+- **cve-agent**: The kiro tool preamble describes the file and command tools
+  by role instead of naming V2-era tools (`fs_read`/`fs_write`/
+  `execute_bash`); on an engine with other names the model could decide its
+  instructions did not apply.
 
 ### Added
 
