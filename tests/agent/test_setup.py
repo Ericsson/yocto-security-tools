@@ -50,6 +50,22 @@ def fake_dirs(tmp_path, monkeypatch):
     return source, target
 
 
+def _install_prompt_copy(target, content="instructions"):
+    """Create the prompt copy installed agents reference, under ``target``."""
+    copy = target / setup.KIRO_PROMPT_RELPATH
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text(content)
+    return copy
+
+
+def _assert_installed_prompt(target, data):
+    """The installed prompt is relative and resolves to the synced copy."""
+    assert data['prompt'] == setup.KIRO_PROMPT_URI
+    assert not data['prompt'].startswith('file:///')
+    copy = target / setup.KIRO_PROMPT_RELPATH
+    assert copy.read_text() == setup.STABLE_AGENT_INSTRUCTIONS.read_text()
+
+
 class TestStableAgentInstructionsPath:
     """Regression coverage for the CVE_TOOLS_DATA_DIR leak into global state.
 
@@ -126,9 +142,24 @@ def test_get_missing_agents_detects_stale_prompt_path(fake_dirs, tmp_path):
     assert set(missing) == set(REQUIRED_AGENTS)
 
 
-def test_get_missing_agents_valid_prompt_path_not_missing(fake_dirs, tmp_path):
-    """An installed agent whose prompt file:// URI resolves to a real file
-    must not be reported as missing."""
+def test_get_missing_agents_valid_prompt_path_not_missing(fake_dirs):
+    """An installed agent whose relative prompt resolves to the copy next to
+    it must not be reported as missing."""
+    source, target = fake_dirs
+    _install_prompt_copy(target)
+
+    for name in REQUIRED_AGENTS:
+        (target / f"{name}.json").write_text(
+            f'{{"name": "{name}", "prompt": "{setup.KIRO_PROMPT_URI}"}}')
+
+    assert get_missing_agents() == []
+
+
+def test_get_missing_agents_absolute_prompt_is_stale(fake_dirs, tmp_path):
+    """Regression: kiro-cli V3 rejects absolute file:// prompts ("Absolute
+    file:// URIs are not allowed in agent prompts") and falls back to the
+    default agent, dropping this agent's permissions. An install written by
+    the old installer must be reinstalled even though its file exists."""
     source, target = fake_dirs
     real_prompt = tmp_path / "AGENT_INSTRUCTIONS.md"
     real_prompt.write_text("instructions")
@@ -137,7 +168,16 @@ def test_get_missing_agents_valid_prompt_path_not_missing(fake_dirs, tmp_path):
         (target / f"{name}.json").write_text(
             f'{{"name": "{name}", "prompt": "file://{real_prompt}"}}')
 
-    assert get_missing_agents() == []
+    assert set(get_missing_agents()) == set(REQUIRED_AGENTS)
+
+
+def test_get_missing_agents_missing_prompt_copy_is_stale(fake_dirs):
+    source, target = fake_dirs
+    for name in REQUIRED_AGENTS:
+        (target / f"{name}.json").write_text(
+            f'{{"name": "{name}", "prompt": "{setup.KIRO_PROMPT_URI}"}}')
+
+    assert set(get_missing_agents()) == set(REQUIRED_AGENTS)
 
 
 def test_get_missing_agents_malformed_json_treated_as_missing(fake_dirs):
@@ -166,9 +206,7 @@ def test_ensure_agents_reinstalls_stale_prompt_path(fake_dirs, tmp_path, monkeyp
     assert verify_agents_installed() is True
     for name in REQUIRED_AGENTS:
         data = json.loads((target / f"{name}.json").read_text())
-        assert data['prompt'].startswith('file:///')
-        assert data['prompt'] == f"file://{setup.STABLE_AGENT_INSTRUCTIONS}"
-        assert str(stale_prompt) not in data['prompt']
+        _assert_installed_prompt(target, data)
 
 
 def test_ensure_agents_refreshes_present_agents(fake_dirs, monkeypatch):
@@ -177,15 +215,14 @@ def test_ensure_agents_refreshes_present_agents(fake_dirs, monkeypatch):
     without a manual reinstall. Regression guard for stale installed configs."""
     source, target = fake_dirs
     # The prompt path must resolve for the pre-installed agents to count as
-    # "present" (not stale), so create the stable instructions file first.
-    setup.STABLE_AGENT_INSTRUCTIONS.parent.mkdir(parents=True, exist_ok=True)
-    setup.STABLE_AGENT_INSTRUCTIONS.write_text("instructions")
+    # "present" (not stale), so create the prompt copy first.
+    _install_prompt_copy(target)
     # Pre-install both agents with a STALE body (missing a command the source
     # grants) but a VALID prompt path, so get_missing_agents() sees them as
     # present and would otherwise skip reinstalling them.
     for name in REQUIRED_AGENTS:
         (target / f"{name}.json").write_text(
-            f'{{"name": "{name}", "prompt": "file://{setup.STABLE_AGENT_INSTRUCTIONS}",'
+            f'{{"name": "{name}", "prompt": "{setup.KIRO_PROMPT_URI}",'
             f' "toolsSettings": {{"execute_bash": {{"allowedCommands": ["^git status$"]}}}}}}')
     # The packaged source grants an extra command the stale copy lacks.
     for name in REQUIRED_AGENTS:
@@ -204,7 +241,7 @@ def test_ensure_agents_refreshes_present_agents(fake_dirs, monkeypatch):
         cmds = data['toolsSettings']['execute_bash']['allowedCommands']
         assert "^git cherry-pick [^;&|]+$" in cmds, \
             "installed agent config was not refreshed from the packaged source"
-        assert data['prompt'] == f"file://{setup.STABLE_AGENT_INSTRUCTIONS}"
+        _assert_installed_prompt(target, data)
 
 
 def test_verify_agents_installed_false(fake_dirs):
@@ -228,8 +265,7 @@ def test_install_agents_creates_symlinks(fake_dirs):
         assert not installed.is_symlink()
         data = json.loads(installed.read_text())
         assert data['name'] == name
-        assert data['prompt'].startswith('file:///')
-        assert data['prompt'] == f"file://{setup.STABLE_AGENT_INSTRUCTIONS}"
+        _assert_installed_prompt(target, data)
 
 
 def test_install_agents_missing_source(fake_dirs):
@@ -260,8 +296,9 @@ def test_install_agents_creates_target_dir(tmp_path, monkeypatch):
     assert target.exists()
 
     data = json.loads((target / f"{REQUIRED_AGENTS[0]}.json").read_text())
-    assert data['prompt'] == f"file://{stable_instructions}"
+    assert data['prompt'] == setup.KIRO_PROMPT_URI
     assert stable_instructions.is_file()
+    assert (target / setup.KIRO_PROMPT_RELPATH).read_text() == stable_instructions.read_text()
 
 
 def test_check_kiro_cli_found():
@@ -348,7 +385,8 @@ def test_ensure_agents_syncs_instructions_even_when_already_installed(fake_dirs,
     source, target = fake_dirs
     for name in REQUIRED_AGENTS:
         (target / f"{name}.json").write_text(
-            f'{{"name": "{name}", "prompt": "file://{setup.STABLE_AGENT_INSTRUCTIONS}"}}')
+            f'{{"name": "{name}", "prompt": "{setup.KIRO_PROMPT_URI}"}}')
+    _install_prompt_copy(target, "stale content")
     setup.STABLE_AGENT_INSTRUCTIONS.parent.mkdir(parents=True, exist_ok=True)
     setup.STABLE_AGENT_INSTRUCTIONS.write_text("stale content")
 
@@ -359,6 +397,8 @@ def test_ensure_agents_syncs_instructions_even_when_already_installed(fake_dirs,
 
     assert setup.STABLE_AGENT_INSTRUCTIONS.read_text().endswith("instructions")
     assert "stale content" not in setup.STABLE_AGENT_INSTRUCTIONS.read_text()
+    copy = (target / setup.KIRO_PROMPT_RELPATH).read_text()
+    assert copy.endswith("instructions") and "stale content" not in copy
 
 
 def test_ensure_agents_exits_when_packaged_instructions_missing(fake_dirs, monkeypatch):

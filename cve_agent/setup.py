@@ -29,13 +29,14 @@ KIRO_AGENTS_DIR = Path.home() / ".kiro" / "agents"
 # Packaged copy of the agent prompt, shipped alongside this module.
 PACKAGED_AGENT_INSTRUCTIONS = Path(__file__).resolve().parent / "AGENT_INSTRUCTIONS.md"
 
-# Stable, package-location-independent copy of the agent prompt. The kiro
-# agent JSON's ``prompt`` field is pointed here (not at PACKAGED_AGENT_INSTRUCTIONS)
-# so it keeps working across editable-install moves, reinstalls into a
-# different venv/site-packages path, or package upgrades/uninstalls.
+# Stable, package-location-independent copy of the agent prompt. The prompt
+# copy the installed kiro agents reference (KIRO_PROMPT_RELPATH) is made from
+# this file (not from PACKAGED_AGENT_INSTRUCTIONS), and resolve_agent_instructions()
+# prefers it, so both keep working across editable-install moves, reinstalls
+# into a different venv/site-packages path, or package upgrades/uninstalls.
 #
-# Deliberately uses user_data_dir() rather than data_dir(): this file is
-# referenced from ~/.kiro/agents/*.json, a machine-global config shared by
+# Deliberately uses user_data_dir() rather than data_dir(): its content feeds
+# ~/.kiro/agents/, a machine-global config shared by
 # every kiro-cli invocation on the host, not just this process's. data_dir()
 # honors CVE_TOOLS_DATA_DIR, which CI/benchmark runs point at a throwaway
 # per-run temp directory (see tests/benchmark/run_benchmark.sh) to isolate
@@ -45,6 +46,25 @@ PACKAGED_AGENT_INSTRUCTIONS = Path(__file__).resolve().parent / "AGENT_INSTRUCTI
 # kiro-cli invocation on the host once that temp dir is gone or was never
 # reachable in the first place.
 STABLE_AGENT_INSTRUCTIONS = user_data_dir() / "AGENT_INSTRUCTIONS.md"
+
+# Where the installed agents' prompt lives, relative to KIRO_AGENTS_DIR.
+# kiro-cli's V3 engine rejects absolute file:// prompt URIs ("Absolute file://
+# URIs are not allowed in agent prompts") and does not follow a relative one
+# that escapes the agent directory, falling back to the "default" agent and
+# so dropping this agent's permissions. Both engines resolve a relative URI
+# against the agent JSON's own directory, so the installer places a copy of
+# the stable prompt in a subdirectory there (subdirectories are not scanned
+# for agent definitions) and references it relatively.
+KIRO_PROMPT_RELPATH = "yocto-security-tools/AGENT_INSTRUCTIONS.md"
+KIRO_PROMPT_URI = f"file://{KIRO_PROMPT_RELPATH}"
+
+
+def _atomic_write(path: Path, content: str) -> None:
+    """Write ``content`` to ``path`` via a temp sibling and ``os.replace()``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + '.tmp')
+    tmp_path.write_text(content, encoding='utf-8')
+    os.replace(tmp_path, path)
 
 
 def sync_agent_instructions() -> Path:
@@ -82,11 +102,7 @@ def sync_agent_instructions() -> Path:
     from .kiro_backend import KiroBackend
     content = (KiroBackend().tool_preamble()
               + PACKAGED_AGENT_INSTRUCTIONS.read_text(encoding='utf-8'))
-    STABLE_AGENT_INSTRUCTIONS.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = STABLE_AGENT_INSTRUCTIONS.with_suffix(
-        STABLE_AGENT_INSTRUCTIONS.suffix + '.tmp')
-    tmp_path.write_text(content, encoding='utf-8')
-    os.replace(tmp_path, STABLE_AGENT_INSTRUCTIONS)
+    _atomic_write(STABLE_AGENT_INSTRUCTIONS, content)
     return STABLE_AGENT_INSTRUCTIONS
 
 
@@ -118,32 +134,32 @@ def _is_stale_install(agent_json: Path) -> bool:
 
     An install is considered stale if:
       - the JSON file is malformed/unreadable (fail closed — reinstall
-        rather than silently keep a broken config), or
-      - its ``prompt`` is a ``file://`` URI with an absolute path that no
-        longer resolves to an existing file (e.g. the project was relocated,
-        or reinstalled into a different venv/site-packages path).
+        rather than silently keep a broken config),
+      - its ``prompt`` is an absolute ``file://`` URI, which kiro-cli's V3
+        engine rejects (older installs of this tool wrote one), or
+      - its ``prompt`` is :data:`KIRO_PROMPT_URI` but the prompt copy next
+        to it is missing.
 
-    Only absolute prompt paths are checked: ``install_agents()`` always
-    rewrites the prompt to an absolute path on install, so an installed
-    JSON with a relative path is not one this tool produced (or is
-    unresolvable without knowing the intended base) — leave it alone rather
-    than risk false positives.
+    Other relative prompt paths are not ones this tool produced; leave them
+    alone rather than risk false positives.
     """
     readable, prompt_path = _prompt_file_path(agent_json)
     if not readable:
         return True
-    if prompt_path is None or not prompt_path.is_absolute():
+    if prompt_path is None:
         return False
-    return not prompt_path.is_file()
+    if prompt_path.is_absolute():
+        return True
+    if str(prompt_path) == KIRO_PROMPT_RELPATH:
+        return not (agent_json.parent / prompt_path).is_file()
+    return False
 
 
 def get_missing_agents() -> list[str]:
     """Return list of required agents not installed in ~/.kiro/agents/.
 
-    An agent counts as missing if its JSON config file is absent, or if its
-    ``prompt`` field is a ``file://`` URI pointing at a file that no longer
-    exists (a stale install left behind by a moved/relocated project or a
-    reinstall into a different environment).
+    An agent counts as missing if its JSON config file is absent or stale
+    (see :func:`_is_stale_install`).
 
     Returns:
         List of agent names whose JSON configs are missing or stale in the
@@ -169,11 +185,12 @@ def verify_agents_installed() -> bool:
 def install_agents(missing: list[str], quiet: bool = False) -> bool:
     """Install (overwrite) agents by copying into ~/.kiro/agents/ with resolved paths.
 
-    Copies agent JSON files (rather than symlinking) so that relative file://
-    URIs in the 'prompt' field are rewritten to absolute paths that kiro-cli
-    can resolve regardless of working directory. The prompt is pointed at
-    the stable user_data_dir() copy (synced from the packaged file here), not
-    at the package's own copy, so it survives moves/reinstalls/upgrades.
+    Copies agent JSON files (rather than symlinking) so that a ``file://``
+    prompt can be rewritten to :data:`KIRO_PROMPT_URI`, which both kiro-cli
+    engines resolve regardless of working directory. The prompt file there is
+    a copy of the stable user_data_dir() prompt (synced from the packaged
+    file here), not the package's own copy, so it survives
+    moves/reinstalls/upgrades.
 
     Always overwrites the destination JSONs so packaged config changes (e.g.
     ``execute_bash.allowedCommands``) propagate on every install.
@@ -187,12 +204,14 @@ def install_agents(missing: list[str], quiet: bool = False) -> bool:
         True if all agents were installed successfully.
     """
     try:
-        sync_agent_instructions()
+        stable = sync_agent_instructions()
     except FileNotFoundError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return False
 
     KIRO_AGENTS_DIR.mkdir(parents=True, exist_ok=True)
+    prompt_copy = KIRO_AGENTS_DIR / KIRO_PROMPT_RELPATH
+    _atomic_write(prompt_copy, stable.read_text(encoding='utf-8'))
 
     for name in missing:
         source = AGENT_SOURCE_DIR / f"{name}.json"
@@ -202,12 +221,11 @@ def install_agents(missing: list[str], quiet: bool = False) -> bool:
             print(f"Error: Agent source not found: {source}", file=sys.stderr)
             return False
 
-        # Load and rewrite file:// URIs to the stable, package-independent path
+        # Point file:// prompts at the copy next to the installed JSON
         data = json.loads(source.read_text(encoding='utf-8'))
-        prompt_target = None
-        if 'prompt' in data and data['prompt'].startswith('file://'):
-            prompt_target = STABLE_AGENT_INSTRUCTIONS
-            data['prompt'] = f"file://{prompt_target}"
+        rewritten = data.get('prompt', '').startswith('file://')
+        if rewritten:
+            data['prompt'] = KIRO_PROMPT_URI
 
         # Remove stale symlink/file before writing
         if target.exists() or target.is_symlink():
@@ -215,10 +233,8 @@ def install_agents(missing: list[str], quiet: bool = False) -> bool:
 
         target.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
         if not quiet:
-            if prompt_target:
-                print(f"  Installed: {name} (prompt -> {prompt_target})")
-            else:
-                print(f"  Installed: {name}")
+            print(f"  Installed: {name}"
+                  + (f" (prompt -> {prompt_copy})" if rewritten else ""))
 
     return True
 
