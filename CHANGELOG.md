@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **cve-agent**: The `yocto-cve-backport` and `yocto-cve-backport-interactive`
+  Kiro agents are migrated to the Kiro CLI V3 format (category-tag `tools`,
+  capability-based `permissions.rules`), keeping the V2 fields so both
+  harnesses load them. The packaged copies in `cve_agent/agents/` are synced
+  with `.kiro/agents/` (a test enforces it) and the checkout prompt path is now
+  relative to the agent file.
+
 ### Added
 
 - **cve-metadata-extractor**: `--reprocess-existing` re-runs every enabled
@@ -21,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **cve-agent**: The installed kiro agents no longer use an absolute
+  `file://` prompt, which kiro-cli's V3 engine rejects ("Absolute file://
+  URIs are not allowed in agent prompts"), silently falling back to the
+  default agent and its permissions so headless tool calls were denied. The
+  prompt is now copied next to the agents and referenced relatively; older
+  installs are replaced on the next run.
 - **cve-metadata-extractor**: `--yocto-summary` now skips the kernel recipe of
   an sbom-cve-check report. That report names it after the recipe (e.g.
   `linux-yocto`) and lists `linux_kernel` only in `products`, so every kernel

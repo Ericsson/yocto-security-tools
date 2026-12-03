@@ -98,7 +98,7 @@ are interchangeable via `--backend`:
 
 | Backend | `--backend` | Needs |
 |---------|-------------|-------|
-| Kiro CLI | `kiro` (default) | [kiro-cli](https://github.com/kirodotdev/Kiro) |
+| Kiro CLI | `kiro` (default) | [kiro-cli](https://kiro.dev) (V2 or V3 engine) |
 | Claude Code | `claude` | Authenticated [`claude` CLI](https://code.claude.com) on `PATH` |
 | Native OpenAI-compatible | `openai` / `openai-<profile>` | A tool-capable OpenAI-compatible endpoint, including local Ollama |
 | Custom plugin | your own name | A file in `extra/` implementing `AIBackend` |
