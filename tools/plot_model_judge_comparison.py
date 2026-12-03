@@ -312,17 +312,21 @@ def verdicts_present(*counts: dict[str, int]) -> list[str]:
     return known + unknown
 
 
-def majority_verdict(verdicts: list[str]) -> str:
+def majority_verdict(verdicts: list[str], tie_break: str | None = None) -> str:
     """Return the majority verdict among several judges' ratings of one patch.
 
     Args:
         verdicts: One verdict per judge, same CVE, same model.
+        tie_break: The tie-breaking judge's verdict for this patch, if there
+            is one (``None`` when no tie-breaker is set or it did not rate
+            this patch).
 
     Returns:
-        The verdict most judges gave. On a tie for first place (including a
-        true N-way split with no verdict ahead), returns the worst-ranked
-        verdict among those tied for first, so a disagreement is not
-        resolved by quietly picking the most forgiving opinion.
+        The verdict most judges gave. On a tie for first place (e.g. a 2-2
+        split among four judges), returns ``tie_break`` if it is one of the
+        verdicts tied for first; otherwise the worst-ranked of them, so a
+        disagreement is not resolved by quietly picking the most forgiving
+        opinion.
 
     Raises:
         ValueError: If ``verdicts`` is empty.
@@ -332,14 +336,19 @@ def majority_verdict(verdicts: list[str]) -> str:
     counts = Counter(verdicts)
     top_count = counts.most_common(1)[0][1]
     tied_for_first = [v for v, c in counts.items() if c == top_count]
+    if len(tied_for_first) > 1 and tie_break in tied_for_first:
+        return tie_break
     return max(tied_for_first, key=rank_of)
 
 
-def combine_judges(per_judge: dict[str, dict[str, dict]]) -> dict[str, dict]:
+def combine_judges(per_judge: dict[str, dict[str, dict]],
+                   tie_break: str | None = None) -> dict[str, dict]:
     """Collapse several judges' per-CVE verdicts into one majority verdict each.
 
     Args:
         per_judge: ``{judge_name: compare_models() result}``.
+        tie_break: Name of the judge (a key of ``per_judge``) whose verdict
+            settles a tie for first place; see :func:`majority_verdict`.
 
     Returns:
         ``{cve_id: {"judgment_a": str, "judgment_b": str, "n_judges": int}}``
@@ -359,9 +368,11 @@ def combine_judges(per_judge: dict[str, dict[str, dict]]) -> dict[str, dict]:
                       if cve_id in result]
         if not verdicts_a:
             continue
-        combined[cve_id] = {'judgment_a': majority_verdict(verdicts_a),
-                            'judgment_b': majority_verdict(verdicts_b),
-                            'n_judges': len(verdicts_a)}
+        breaker = per_judge.get(tie_break, {}).get(cve_id) if tie_break else None
+        combined[cve_id] = {
+            'judgment_a': majority_verdict(verdicts_a, breaker and breaker['judgment_a']),
+            'judgment_b': majority_verdict(verdicts_b, breaker and breaker['judgment_b']),
+            'n_judges': len(verdicts_a)}
     return combined
 
 
@@ -439,7 +450,7 @@ def plot_comparison(per_judge: dict[str, dict[str, dict]], model_a: str, model_b
 
 def plot_majority_comparison(combined: dict[str, dict], model_a: str, model_b: str,
                              n_judges: int, title: str | None, out_path: Path,
-                             by_group: bool = True) -> None:
+                             by_group: bool = True, tie_break: str | None = None) -> None:
     """Single-panel bar chart: each model's majority-verdict distribution.
 
     Collapses every judge's opinion of a CVE into one majority verdict per
@@ -456,6 +467,7 @@ def plot_majority_comparison(combined: dict[str, dict], model_a: str, model_b: s
         by_group: Draw one bar pair per color group (equivalent, meaningfully
             different, ...). If ``False``, draw one per verdict instead, with
             the group totals in a legend below.
+        tie_break: Name of the tie-breaking judge, if any (for the caption).
     """
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch
@@ -525,7 +537,9 @@ def plot_majority_comparison(combined: dict[str, dict], model_a: str, model_b: s
                      for g in groups],
             loc='lower center', bbox_to_anchor=(0.5, 0.035), ncol=1, fontsize=9, frameon=False)
     judge_word = 'judge' if n_judges == 1 else f'{n_judges} judges'
-    fig.text(0.01, 0.01, f'Majority verdict of {judge_word}, compared with the human reference.',
+    tie_note = f'; ties broken by {tie_break}' if tie_break else ''
+    fig.text(0.01, 0.01,
+             f'Majority verdict of {judge_word}{tie_note}, compared with the human reference.',
               fontsize=7.5, color='#555555', ha='left', va='bottom')
     fig.tight_layout(rect=(0, 0.035 + 0.03 * legend_rows + 0.02, 1, 1))
     fig.savefig(out_path, dpi=150, bbox_inches='tight')
@@ -677,6 +691,9 @@ def main() -> None:
                              'attempted. They are kept even when both runs hold the same '
                              'status and a byte-identical patch, which otherwise marks a '
                              'row a resumed run inherited without retrying')
+    parser.add_argument('--tie-break', metavar='JUDGE_NAME',
+                        help='Judge whose verdict settles a tie for the majority (e.g. a 2-2 '
+                             'split among four judges). Default: the worst-ranked tied verdict')
     parser.add_argument('--no-plot', action='store_true',
                         help='Print the summary only; skip the chart (no matplotlib needed)')
     args = parser.parse_args()
@@ -714,6 +731,9 @@ def main() -> None:
 
     if not per_judge:
         sys.exit('error: no judge covers any CVE shared by both models')
+    if args.tie_break and args.tie_break not in per_judge:
+        sys.exit(f'error: --tie-break {args.tie_break!r} is not one of the --judge names '
+                 f'({", ".join(per_judge)})')
 
     if args.per_judge:
         print_summary(per_judge, name_a, name_b)
@@ -721,11 +741,12 @@ def main() -> None:
             plot_comparison(per_judge, name_a, name_b, args.title, args.output)
             print(f'\nChart written to {args.output}')
     else:
-        combined = combine_judges(per_judge)
+        combined = combine_judges(per_judge, tie_break=args.tie_break)
         print_majority_summary(combined, name_a, name_b)
         if not args.no_plot:
             plot_majority_comparison(combined, name_a, name_b, len(per_judge), args.title,
-                                     args.output, by_group=not args.detailed)
+                                     args.output, by_group=not args.detailed,
+                                     tie_break=args.tie_break)
             print(f'\nChart written to {args.output}')
 
 

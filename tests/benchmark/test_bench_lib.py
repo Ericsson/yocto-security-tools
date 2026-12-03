@@ -1357,6 +1357,62 @@ class TestJudgeDiff:
         mock_client.return_value.complete.assert_called_once_with(
             [{'role': 'user', 'content': 'classify this diff'}], [])
 
+    def _run_judge_raising(self, exc):
+        from cve_agent.openai_backend import OpenAIConfig
+
+        config = OpenAIConfig(
+            base_url="http://127.0.0.1:11434/v1", model="judge-model",
+            api_key_env="OPENAI_API_KEY", max_steps=1, max_tool_calls=1,
+            max_output_tokens=2048, connect_timeout=10, request_timeout=120,
+            allow_remote_endpoint=False, allow_insecure_remote_http=False,
+        )
+        with patch('cve_agent.openai_backend.OpenAIConfig.from_sources',
+                   return_value=config), patch(
+                'cve_agent.openai_client.OpenAIChatCompletionsClient',
+        ) as mock_client:
+            mock_client.return_value.complete.side_effect = exc
+            return _run_openai_judge("classify this diff", "openai", "judge-model")
+
+    def test_truncated_openai_reply_is_nothing_usable_not_a_crash(self):
+        """A reasoning model that spends its whole output budget thinking gets
+        a truncated reply. That must read as "nothing usable" (so the campaign
+        retries the row later), not abort the whole judge pass."""
+        from cve_agent.openai_client import OpenAIResponseTruncatedError
+
+        output, credits = self._run_judge_raising(
+            OpenAIResponseTruncatedError("assistant message was truncated"))
+
+        assert (output, credits) == ('', None)
+
+    def test_judge_diff_passes_a_larger_output_budget_to_the_openai_judge(self):
+        with patch('tests.benchmark.bench_lib._run_openai_judge',
+                   return_value=("STYLISTIC\nSame logic.\n", None)) as mock_openai:
+            judge_diff("-old\n+new\n", model="", backend="openai-x", max_output_tokens=16384)
+        assert mock_openai.call_args.kwargs == {'max_output_tokens': 16384}
+
+    def test_openai_judge_requests_the_given_output_budget(self):
+        from cve_agent.openai_backend import OpenAIConfig
+
+        config = OpenAIConfig(
+            base_url="http://127.0.0.1:11434/v1", model="judge-model",
+            api_key_env="OPENAI_API_KEY", max_steps=1, max_tool_calls=1,
+            max_output_tokens=16384, connect_timeout=10, request_timeout=120,
+            allow_remote_endpoint=False, allow_insecure_remote_http=False,
+        )
+        with patch('cve_agent.openai_backend.OpenAIConfig.from_sources',
+                   return_value=config) as mock_config, patch(
+                'cve_agent.openai_client.OpenAIChatCompletionsClient') as mock_client:
+            mock_client.return_value.complete.return_value = MagicMock(
+                content="STYLISTIC\n", tool_calls=())
+            _run_openai_judge("p", "openai", "judge-model", max_output_tokens=16384)
+        assert mock_config.call_args.args[0]['openai_max_output_tokens'] == 16384
+
+    def test_openai_auth_error_still_propagates(self):
+        from cve_agent.openai_client import OpenAIAuthenticationError
+
+        with pytest.raises(OpenAIAuthenticationError):
+            self._run_judge_raising(OpenAIAuthenticationError("unauthorized"))
+
 
 class TestJudgeReason:
     """The verdict alone does not say why, which makes a surprising

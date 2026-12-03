@@ -26,6 +26,7 @@ from plot_judge_agreement import (  # noqa: E402
     plot_agreement,
     print_summary,
     read_judge_csv,
+    read_judge_csvs,
 )
 
 
@@ -128,6 +129,38 @@ class TestCompare:
         assert result['CVE-2']['category'] == CAT_SAME_GROUP
         assert result['CVE-3']['category'] == CAT_DISAGREE
         assert result['CVE-3']['verdicts'] == {'A': 'meaningful', 'B': 'stylistic'}
+
+    def test_two_runs_count_the_same_cve_twice(self, tmp_path):
+        # The same CVE was patched by two candidate models; the judges rate
+        # each patch separately, so it is two comparisons, not one.
+        for name, rows in {
+            'a_qwen.csv': [('CVE-1', 'identical')],
+            'a_opus.csv': [('CVE-1', 'meaningful')],
+            'b_qwen.csv': [('CVE-1', 'identical')],
+            'b_opus.csv': [('CVE-1', 'stylistic')],
+        }.items():
+            write_csv(tmp_path / name, rows)
+        result = compare(
+            [('A', Path(f'{tmp_path}/a_qwen.csv,{tmp_path}/a_opus.csv')),
+             ('B', Path(f'{tmp_path}/b_qwen.csv,{tmp_path}/b_opus.csv'))],
+            runs=['Qwen', 'Opus'])
+        assert set(result) == {'Qwen/CVE-1', 'Opus/CVE-1'}
+        assert result['Qwen/CVE-1']['category'] == CAT_CONSENSUS
+        assert result['Opus/CVE-1']['category'] == CAT_DISAGREE
+
+    def test_run_names_must_match_the_csvs(self, tmp_path):
+        write_csv(tmp_path / 'a.csv', [('CVE-1', 'identical')])
+        with pytest.raises(SystemExit, match='run names'):
+            read_judge_csvs([tmp_path / 'a.csv'], ['Qwen', 'Opus'])
+
+    def test_allow_partial_compares_on_the_judges_that_answered(self, tmp_path):
+        write_csv(tmp_path / 'a.csv', [('CVE-1', 'meaningful')])
+        write_csv(tmp_path / 'b.csv', [('CVE-1', 'meaningful')])
+        write_csv(tmp_path / 'c.csv', [])
+        result = compare([('A', tmp_path / 'a.csv'), ('B', tmp_path / 'b.csv'),
+                          ('C', tmp_path / 'c.csv')], require_all=False)
+        assert result['CVE-1']['verdicts'] == {'A': 'meaningful', 'B': 'meaningful'}
+        assert result['CVE-1']['category'] == CAT_CONSENSUS
 
 
 def test_every_category_has_a_colour():

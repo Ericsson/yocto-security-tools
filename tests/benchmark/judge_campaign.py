@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
+import functools
 import glob
 import io
 import sys
@@ -237,6 +238,10 @@ def main() -> None:
                         help=f"Judge model (default: {DEFAULT_JUDGE_MODEL})")
     parser.add_argument("--judge-backend", default=DEFAULT_JUDGE_BACKEND,
                         help="kiro (default), openai, or openai-<profile>")
+    parser.add_argument("--judge-max-output-tokens", type=int, metavar="N",
+                        help="Output budget per openai judge reply, reasoning included "
+                             "(default: 2048). Raise it if a reasoning model's replies are "
+                             "truncated")
     parser.add_argument("--limit", type=int, help="Judge at most this many rows")
     parser.add_argument("--dry-run", action="store_true",
                         help="Compare and bucket only; make no judge calls, write no CSV")
@@ -260,10 +265,16 @@ def main() -> None:
         cve_ids = {line.strip() for line in args.cve_list.read_text(encoding="utf-8").splitlines()
                    if line.strip() and not line.startswith("#")}
     statuses = tuple(args.statuses) if args.statuses else REVIEW_STATUSES
+    judge: Judge = judge_diff
+    if args.judge_max_output_tokens:
+        if args.judge_max_output_tokens <= 0:
+            parser.error("--judge-max-output-tokens must be positive")
+        judge = functools.partial(judge_diff, max_output_tokens=args.judge_max_output_tokens)
     counts = run(results_dir, csv_name=args.csv, judge_model=args.judge_model,
                  backend=args.judge_backend, limit=args.limit, dry_run=args.dry_run,
                  statuses=statuses, cve_ids=cve_ids,
-                 out_dir=args.output_dir.resolve() if args.output_dir else None)
+                 out_dir=args.output_dir.resolve() if args.output_dir else None,
+                 judge=judge)
     print("\nVerdicts: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
 
 

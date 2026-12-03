@@ -1333,8 +1333,14 @@ def _build_kiro_judge_cmd(code_diff: str, model: str,
     return ['kiro-cli', 'chat', '--model', model, '--no-interactive', prompt]
 
 
+# Default output budget for one ``openai`` judge reply (reasoning included).
+OPENAI_JUDGE_MAX_OUTPUT_TOKENS = 2048
+
+
 def judge_diff(diff_text: str, model: str = 'claude-opus-4.8',
-               backend: str = 'kiro') -> tuple[str, str, str, float | None]:
+               backend: str = 'kiro',
+               max_output_tokens: int = OPENAI_JUDGE_MAX_OUTPUT_TOKENS,
+               ) -> tuple[str, str, str, float | None]:
     """Ask a fixed judge model whether a diff is meaningful or stylistic-only.
 
     Invokes either a one-shot, non-interactive ``kiro-cli chat`` call or one
@@ -1357,6 +1363,9 @@ def judge_diff(diff_text: str, model: str = 'claude-opus-4.8',
         backend: ``kiro`` (the default), ``openai``, or a named native OpenAI
             selector such as ``openai-qwen3.8-l40s``. A named OpenAI profile
             supplies its model when *model* is empty.
+        max_output_tokens: Output budget for an ``openai`` judge reply,
+            reasoning included. Raise it for a reasoning model whose replies
+            get truncated. Ignored by the Kiro backend.
 
     Returns:
         A ``(judgment, reason, full_reason, judge_credits)`` tuple.
@@ -1406,15 +1415,17 @@ def judge_diff(diff_text: str, model: str = 'claude-opus-4.8',
             "that drove your decision.\n\n"
             f"--- DIFF ---\n{code_diff}\n--- END DIFF ---"
         )
-        output, credits = _run_openai_judge(prompt, backend, model)
+        output, credits = _run_openai_judge(prompt, backend, model,
+                                            max_output_tokens=max_output_tokens)
     match = _JUDGMENT_RE.search(output)
     judgment = match.group(1).lower() if match else 'meaningful'
     reason, full_reason = _extract_judge_reason(output, match.end() if match else 0)
     return judgment, reason, full_reason, credits
 
 
-def _run_openai_judge(prompt: str, backend: str,
-                      model: str) -> tuple[str, float | None]:
+def _run_openai_judge(prompt: str, backend: str, model: str, *,
+                      max_output_tokens: int = OPENAI_JUDGE_MAX_OUTPUT_TOKENS,
+                      ) -> tuple[str, float | None]:
     """Run one source-free native OpenAI judge request.
 
     This intentionally bypasses the repository agent loop: the judge receives
@@ -1422,7 +1433,7 @@ def _run_openai_judge(prompt: str, backend: str,
     """
     from cve_agent.backend import resolve_backend_selector
     from cve_agent.openai_backend import OpenAIConfig
-    from cve_agent.openai_client import OpenAIChatCompletionsClient
+    from cve_agent.openai_client import OpenAIChatCompletionsClient, OpenAIProtocolError
     from cve_agent.openai_deadline import SessionDeadline
     from cve_agent.openai_profile import load_openai_profile
     from cve_agent.openai_provider import ProviderCapabilities
@@ -1436,7 +1447,7 @@ def _run_openai_judge(prompt: str, backend: str,
         if selection.profile is not None else None
     )
     config = OpenAIConfig.from_sources(
-        {'model': model or None, 'openai_max_output_tokens': 2048},
+        {'model': model or None, 'openai_max_output_tokens': max_output_tokens},
         profile_openai=None if profile is None else profile.openai,
         profile_chat=None if profile is None else profile.chat,
     )
@@ -1448,7 +1459,14 @@ def _run_openai_judge(prompt: str, backend: str,
         SessionDeadline.from_timeout(timeout),
         capabilities=capabilities,
     )
-    response = client.complete([{'role': 'user', 'content': prompt}], [])
+    try:
+        response = client.complete([{'role': 'user', 'content': prompt}], [])
+    except OpenAIProtocolError:
+        # A truncated or empty reply (e.g. a reasoning model that spent its
+        # whole output budget thinking) is "nothing usable", like an empty
+        # Kiro reply: the caller records nothing and retries the row later.
+        # Connection, timeout and authentication errors still propagate.
+        return '', None
     if response.tool_calls:
         raise RuntimeError("OpenAI judge returned an unexpected tool call")
     return response.content or '', None
