@@ -103,6 +103,7 @@ Each tool works independently. Chain via `--cve-info cve-metadata.json`.
 | `CVE_EXTRACTOR_CONFIG` | Override config.json path |
 | `CVE_TOOLS_DATA_DIR` | Override XDG data directory |
 | `CVE_TOOLS_CACHE_DIR` | Override XDG cache directory |
+| `CVE_AGENT_KIRO_ENGINE` | Pin the kiro-cli engine (`v2`/`v3`) for the kiro backend |
 | `CVE_AGENT_OPENAI_*` | Configure the native OpenAI-compatible backend |
 | `OPENAI_BASE_URL` | Standard fallback API root for the native backend |
 | `OPENAI_API_KEY` | Default optional native-backend API key variable |

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   harnesses load them. The packaged copies in `cve_agent/agents/` are synced
   with `.kiro/agents/` (a test enforces it) and the checkout prompt path is now
   relative to the agent file.
+- **cve-agent**: The kiro backend logs which kiro-cli engine (V2/V3) a session
+  runs on, and `CVE_AGENT_KIRO_ENGINE=v2|v3` pins it via `--agent-engine`.
 
 ### Added
 

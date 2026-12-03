@@ -23,6 +23,52 @@ from .backend import AIBackend, SessionResult, VerifyResult
 from .git import has_in_progress_operation
 from .metrics import parse_kiro_credits
 
+ENGINE_ENV = "CVE_AGENT_KIRO_ENGINE"
+_ENGINES = ("v2", "v3")
+
+
+def _kiro_output(*args: str) -> str:
+    """Return stdout of ``kiro-cli <args>``, or '' if it cannot be run."""
+    try:
+        proc = subprocess.run(["kiro-cli", *args], capture_output=True,
+                              text=True, timeout=15, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return proc.stdout
+
+
+def requested_engine() -> str | None:
+    """Engine pinned via ``CVE_AGENT_KIRO_ENGINE`` (``v2``/``v3``), else None."""
+    value = os.environ.get(ENGINE_ENV, "").strip().lower()
+    if not value:
+        return None
+    if value not in _ENGINES:
+        logging.warning("Ignoring %s=%r (expected one of: %s)",
+                        ENGINE_ENV, value, ", ".join(_ENGINES))
+        return None
+    return value
+
+
+def detect_engine(interactive: bool) -> str:
+    """Best-effort name of the engine kiro-cli will run this session on.
+
+    Mirrors kiro-cli's own selection: an explicit pin wins, then the
+    ``chat.agentEngine`` setting, then the default (V3 interactively, V2 for
+    headless runs). Returns ``"unknown"`` for values we do not recognise.
+    """
+    pinned = requested_engine()
+    if pinned:
+        return pinned
+    configured = _kiro_output("settings", "chat.agentEngine").strip().split()
+    if configured and configured[0] in _ENGINES:
+        return configured[0]
+    return "v3" if interactive else "v2"
+
+
+def supports_engine_flag() -> bool:
+    """True if ``kiro-cli chat`` accepts ``--agent-engine`` (older CLIs do not)."""
+    return "--agent-engine" in _kiro_output("chat", "--help")
+
 
 class KiroBackend(AIBackend):
     """Default backend using kiro-cli."""
@@ -51,6 +97,7 @@ class KiroBackend(AIBackend):
                    timeout: int, interactive: bool) -> SessionResult:
         cmd = self._build_kiro_cmd(prompt, agent_name=None, model=model,
                                   interactive=interactive)
+        logging.info("kiro-cli agent engine: %s", detect_engine(interactive))
         env = build_git_env()
 
         transcript_path: Path | None = None
@@ -165,11 +212,23 @@ class KiroBackend(AIBackend):
         per-command ``allowedCommands`` allow-list entirely (session-level
         tool trust outranks it), which is exactly the gating this agent
         relies on for unattended CI runs.
+
+        The agent JSONs carry both the V2 (``toolsSettings``) and V3
+        (``permissions``) forms, so either engine can run them. The engine is
+        left to kiro-cli unless ``CVE_AGENT_KIRO_ENGINE=v2|v3`` pins it.
         """
         if agent_name is None:
             agent_name = ('yocto-cve-backport-interactive' if interactive
                           else 'yocto-cve-backport')
         cmd = ['kiro-cli', 'chat', '--agent', agent_name, '--model', model]
+        engine = requested_engine()
+        if engine:
+            if supports_engine_flag():
+                cmd += ['--agent-engine', engine]
+            else:
+                logging.warning(
+                    "%s=%s ignored: this kiro-cli has no --agent-engine flag",
+                    ENGINE_ENV, engine)
         if not interactive:
             cmd.append('--no-interactive')
         cmd.append(prompt)
