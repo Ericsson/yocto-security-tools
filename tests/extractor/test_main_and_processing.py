@@ -618,6 +618,21 @@ class TestLoadCvesFromSources:
             ['CVE-2025-0001'], 'linux_kernel', None)
         assert len(result) == 0
 
+    def test_yocto_summary_skips_kernel_recipe(self, tmp_path):
+        summary = {'package': [
+            {'name': 'linux-yocto', 'version': '6.18',
+             'products': [{'product': 'linux_kernel', 'cvesInRecord': 'Yes'}],
+             'issue': [{'id': 'CVE-2025-0002', 'status': 'Unpatched'}]},
+            {'name': 'openssl', 'version': '3.5.0',
+             'products': [{'product': 'openssl', 'cvesInRecord': 'Yes'}],
+             'issue': [{'id': 'CVE-2025-0003', 'status': 'Unpatched'}]}]}
+        f = tmp_path / 'summary.json'
+        f.write_text(json.dumps(summary))
+        from cve_metadata_extractor import cve_sources
+        result = cve_sources.load_cves_from_sources(
+            None, None, None, yocto_summary=str(f))
+        assert [c['id'] for c in result] == ['CVE-2025-0003']
+
     def test_merges_cve_id_and_summary(self, tmp_path):
         summary = {'package': [{'name': 'curl', 'version': '8.0',
                                 'issue': [{'id': 'CVE-2025-1111',

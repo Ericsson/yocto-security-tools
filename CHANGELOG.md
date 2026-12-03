@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **cve-metadata-extractor**: `--yocto-summary` now skips the kernel recipe of
+  an sbom-cve-check report. That report names it after the recipe (e.g.
+  `linux-yocto`) and lists `linux_kernel` only in `products`, so every kernel
+  CVE was processed.
+
+
 - **shared**: `extract_commit_hash` and `deduce_repo_url` no longer raise
   `ValueError` on a malformed URL such as an unclosed IPv6 bracket
   (`http://[x/commit/...`); they return `None`. Found by fuzzing.
