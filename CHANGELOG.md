@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4] - 2026-12-08
+
 ### Changed
 
 - **cve-agent**: The `yocto-cve-backport` and `yocto-cve-backport-interactive`
@@ -29,6 +31,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `execute_bash`); on an engine with other names the model could decide its
   instructions did not apply.
 
+- **build**: Python 3.15 joins the required CI matrix and Python 3.10 (EOL)
+  is dropped: `requires-python` is now `>=3.11`, and ruff and mypy target 3.11.
+- **cve-agent**, **cve-corrector**: The `(str, Enum)` classes are now
+  `enum.StrEnum`. `ResultOutcome.from_dict()` validates that the workflow,
+  build and security statuses are strings and raises `ResultSchemaError`
+  otherwise.
+- **cve-corrector**: A merge fix commit without a mainline parent is refused
+  with `MERGE_MAINLINE_REQUIRED`, which names `--mainline-parent N` or
+  `mainline_parent` in the CVE metadata and lists each parent with the number
+  of files the merge changes against it. The corrector still never picks one.
+- **cve-corrector**: `find_mirror_repo` prefers a complete mirror over a
+  partial clone (promisor remote), which cannot serve a fetch; `hostapd` is
+  aliased to `hostap`.
+- **cve-agent**: A failed provider reply now records `finish_reason`, token
+  counts, response size and the shape of its reasoning (length, tool markup,
+  repetition, never the text) in `provider-primary.json`. A failed build keeps
+  its exit status, timeout flag, log path and the last 3 KiB of output in
+  `build-summary.json` and the `build_completed` event.
+- **cve-agent**: Denying an absolute path inside the repository now names the
+  repository-relative path to use.
+- **tools**: `plot_corrector_results.py` splits failures into pre-existing,
+  tool and AI families and takes `--judge-csv` to split the review family by
+  judge verdict; `plot_source_distribution.py` treats `oe_patch` sources as
+  public and takes `--internal` to anonymize internal sources.
+
 ### Added
 
 - **cve-metadata-extractor**: `--reprocess-existing` re-runs every enabled
@@ -39,6 +66,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   setup, if the output file is missing or empty.
 - **ci**: ClusterFuzzLite fuzzing (atheris targets in `fuzz/` for the URL,
   patch and commit-note parsers) on PRs and weekly.
+- **benchmark**: `judge_campaign.py` judges the review-required rows of a
+  bulk run from files alone, and takes `--status`, `--cve-list`,
+  `--output-dir` and `--judge-max-output-tokens`; a truncated or empty judge
+  reply is retried instead of aborting. `run_benchmark.sh --resume DIR
+  --add-models` appends models to an existing run, and `claude-opus-5.5` is
+  registered (full tier only).
+- **tools**: `plot_judge_results`, `plot_judge_agreement`,
+  `plot_model_judge_comparison` and `plot_model_outcome_comparison`, plus
+  `tests/integration/compare_campaigns.py` to seed, judge and plot a
+  two-model comparison.
+- **integration**: `--agent-only` skips the corrector attempt and goes
+  straight to cve-agent; `discover_cves_from_layers.py --mirror-dir` orders a
+  roster chain by `SRC_URI` and upstream history.
 
 ### Fixed
 
@@ -53,11 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `linux-yocto`) and lists `linux_kernel` only in `products`, so every kernel
   CVE was processed.
 
-
 - **shared**: `extract_commit_hash` and `deduce_repo_url` no longer raise
   `ValueError` on a malformed URL such as an unclosed IPv6 bracket
   (`http://[x/commit/...`); they return `None`. Found by fuzzing.
-
 - **cve-corrector**: A fix commit that is only a release/version bump (e.g.
   OSV recording "Version bump to 6.1.0" because the advisory links only the
   release tag) is no longer used by the applicability check. Previously,
@@ -77,6 +115,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a `foo_%.bbappend` shared by every version, overwrite another
   version's patch of the same name, or replace an existing
   `foo_<PV>.bbappend` with devtool's renamed wildcard bbappend.
+- **cve-corrector**: A recipe that tracks a stable branch now starts its CVE
+  branch at `devtool-base` instead of the bare release tag, so recipe patches
+  written against the newer source apply (binutils 2.42 failed with a
+  libtool version mismatch).
+- **cve-corrector**: A fix's own files that `.gitignore` matches (e.g. vim's
+  `*.swp` samples) are staged with `-f`, and a staging failure now includes
+  git's stderr.
+- **cve-agent**: A typed `TRANSFER_*`/`HANDOFF_*` failure from the
+  `--continue` run is now classified instead of leaving an unknown class and
+  blank failure code.
+- **cve-agent**: `--verify-backend` strips ANSI sequences and control
+  characters from the reply, which kiro-cli's bell broke for every kiro model.
+- **shared**: A retry handoff resets submodules of submodules, fixing
+  `HANDOFF_RETRY_SCOPE_DRIFT` (gnutls). `deduce_repo_url` reads a scheme-less
+  `host/path` link as https so the canonical-fetch fallback works.
+- **integration**: `fetch_mirrors.sh` now actually updates existing mirrors
+  (explicit head/tag refspecs, with pruning) and converts partial clones to
+  complete ones.
+- **security**: `requests` is bumped to 2.33.0 (PYSEC-2026-2275) and later
+  to 2.34.2 in the fuzz pins.
 
 ## [1.3] - 2026-10-21
 
@@ -829,6 +887,8 @@ Initial release of standalone CVE management tools for Yocto/OpenEmbedded.
 - Automated publishing to PyPI via Trusted Publishing (OIDC)
 - Pre-commit hooks (ruff, mypy)
 
+[Unreleased]: https://github.com/Ericsson/yocto-security-tools/compare/v1.4...HEAD
+[1.4]: https://github.com/Ericsson/yocto-security-tools/compare/v1.3...v1.4
 [1.3]: https://github.com/Ericsson/yocto-security-tools/compare/v1.2...v1.3
 [1.2]: https://github.com/Ericsson/yocto-security-tools/compare/v1.1...v1.2
 [1.1.0]: https://github.com/Ericsson/yocto-security-tools/compare/v1.0.5...v1.1
