@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **cve-agent**: AI provenance is now recorded with the Yocto Project's
+  `AI-Generated: <agent>:<model>` trailer instead of `Assisted-by:`. The native
+  OpenAI-compatible backend names its harness, `yocto-security-tools`, as the
+  agent.
+- **cve-corrector**: The meta-layer commit message now carries the
+  `AI-Generated:` trailer found in the new patches, not only the patches
+  themselves.
+
 ## [1.4] - 2026-12-08
 
 ### Changed

@@ -8,6 +8,8 @@ staging files, restoring devtool-modified content, and exporting patches.
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from shared.patch import ai_generated_trailers
+
 from .bitbake_ops import get_build_path, get_layerseries_corename, supports_cve_status
 from .git_ops import get_git_user_info
 from .recipe_ops import _append_src_uri_entries, _find_recipe_file, versioned_bbappend
@@ -105,6 +107,41 @@ def _reference_urls(cve_id: str, hash_details: list | None) -> list[str]:
             for s in _SOURCE_PRIORITY if s in present]
 
 
+def _new_patch_ai_trailers(meta_layer: Path, recipe: str) -> list[str]:
+    """Collect ``AI-Generated:`` trailers from the recipe's new patch files.
+
+    The AI agent records its provenance in the commit that devtool turns into
+    a patch. The layer commit must carry the same trailer, so a reviewer sees
+    it without opening the patch.
+
+    Args:
+        meta_layer: Meta-layer git checkout.
+        recipe: Recipe whose new (untracked) patches are scanned.
+
+    Returns:
+        Distinct trailer lines, in patch order.
+    """
+    untracked = run_cmd_capture(
+        ['git', 'ls-files', '--others', '--exclude-standard'],
+        cwd=meta_layer).stdout.strip().splitlines()
+    recipe_file = _find_recipe_file(meta_layer, recipe)
+    recipe_dir = (str(recipe_file.parent.relative_to(meta_layer)) + '/'
+                  if recipe_file else None)
+    trailers: list[str] = []
+    for f in sorted(untracked):
+        if not f.endswith('.patch'):
+            continue
+        if recipe_dir is not None and not f.startswith(recipe_dir):
+            continue
+        if recipe_dir is None and f'/{recipe}/' not in f:
+            continue
+        text = (meta_layer / f).read_text(encoding='utf-8', errors='replace')
+        for trailer in ai_generated_trailers(text):
+            if trailer not in trailers:
+                trailers.append(trailer)
+    return trailers
+
+
 def create_layer_commit(meta_layer: Path | None, recipe: str, cve_id: str,
                         ptest_output: str | None = None, skip_confirm: bool = False,
                         hash_details: list | None = None,
@@ -172,6 +209,10 @@ def create_layer_commit(meta_layer: Path | None, recipe: str, cve_id: str,
         logger.info("Ptest Results:")
         logger.info(ptest_output)
         commit_msg += f"Tested with ptest:\n{ptest_output}\n\n"
+
+    # Carry AI provenance from the new patches into the layer commit itself.
+    for trailer in _new_patch_ai_trailers(meta_layer, recipe):
+        commit_msg += f"{trailer}\n"
 
     if sign_off:
         author, email = get_git_user_info()

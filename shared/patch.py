@@ -73,6 +73,21 @@ def modify_patch(patch_file: Path, cve_id: str, original_url: str,
         raise
 
 
+def ai_generated_trailers(patch_text: str) -> list[str]:
+    """Return the distinct ``AI-Generated:`` trailer lines in a patch header.
+
+    Only the commit-message part (before the ``---`` separator) is scanned, so
+    diff content that happens to contain the text is never picked up.
+    """
+    trailers: list[str] = []
+    for line in patch_text.splitlines():
+        if line.rstrip() == "---":
+            break
+        if line.startswith("AI-Generated: ") and line.rstrip() not in trailers:
+            trailers.append(line.rstrip())
+    return trailers
+
+
 def extract_patch_subject(patch_text: str) -> str:
     """Extract the unwrapped subject from a format-patch message."""
     parts: list[str] = []

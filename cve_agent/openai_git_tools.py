@@ -50,6 +50,16 @@ MAX_GIT_DIFF_BYTES = 48 * 1024
 MAX_GIT_DIAGNOSTIC_BYTES = 2048
 MAX_RESOLUTION_NOTE_BYTES = 2048
 MAX_COMMIT_MESSAGE_BYTES = 16 * 1024
+#: Agent name in the native backend's ``AI-Generated:`` trailer. The harness
+#: driving the model is this toolchain, not the OpenAI-compatible endpoint.
+NATIVE_HARNESS = "yocto-security-tools"
+#: Host-owned provenance prefixes (current and legacy spellings) stripped from
+#: model-supplied or inherited text before the one trusted trailer is added.
+_PROVENANCE_PREFIXES = tuple(
+    f"{tag}: {agent}:"
+    for tag in ("ai-generated", "assisted-by")
+    for agent in (NATIVE_HARNESS, "openai")
+)
 MAX_GIT_COMMAND_SECONDS = 30
 MAX_GIT_MESSAGE_BYTES = 256 * 1024
 MAX_GIT_SEQUENCE_BYTES = 64 * 1024
@@ -697,14 +707,14 @@ def build_cherry_pick_message(original: str, resolution_note: str | None,
         normalized = line.lstrip().casefold()
         if normalized.startswith("backport-resolution:"):
             continue
-        if normalized.startswith("assisted-by: openai:"):
+        if normalized.startswith(_PROVENANCE_PREFIXES):
             continue
         retained.append(line)
     body = "\n".join(retained).rstrip()
     additions = []
     if note is not None:
         additions.append(f"Backport-resolution: {note}")
-    additions.append(f"Assisted-by: openai:{model}")
+    additions.append(f"AI-Generated: {NATIVE_HARNESS}:{model}")
     return "\n\n".join(part for part in (body, *additions) if part) + "\n"
 
 
@@ -717,12 +727,12 @@ def build_typed_commit_message(message: str, model: str) -> str:
         raise ToolValidationError("commit message exceeds its byte limit")
     retained = [
         line for line in message.rstrip().splitlines()
-        if not line.lstrip().casefold().startswith("assisted-by: openai:")
+        if not line.lstrip().casefold().startswith(_PROVENANCE_PREFIXES)
     ]
     body = "\n".join(retained).rstrip()
     if not body.strip():
         raise ToolValidationError("commit message must not be empty")
-    result = f"{body}\n\nAssisted-by: openai:{model}\n"
+    result = f"{body}\n\nAI-Generated: {NATIVE_HARNESS}:{model}\n"
     if len(result.encode("utf-8")) > MAX_COMMIT_MESSAGE_BYTES:
         raise ToolValidationError("commit message exceeds its byte limit")
     return result
