@@ -63,8 +63,8 @@ def build_context(workspace_path: Path, exit_code: int, cve_id: str,
         cve_id: CVE identifier being processed.
         cve_info: Metadata dict for this CVE from the JSON file.
         knowledge_base: Optional KnowledgeBase instance for similar patterns.
-        model: Model name for the Assisted-by commit trailer.
-        backend: Backend name for the Assisted-by commit trailer.
+        model: Model name for the AI-Generated commit trailer.
+        backend: Backend name for the AI-Generated commit trailer.
 
     Returns:
         Path to the generated context.md file.
@@ -174,8 +174,8 @@ def _build_header(cve_id: str, recipe: str, exit_code: int,
         exit_code: Exit code from cve_corrector.
         workspace_path: Path to workspace.
         cve_info: CVE metadata dict (used to resolve upstream SHA).
-        model: Model name for the Assisted-by commit trailer.
-        backend: Backend name for the Assisted-by commit trailer.
+        model: Model name for the AI-Generated commit trailer.
+        backend: Backend name for the AI-Generated commit trailer.
 
     Returns:
         Formatted header string.

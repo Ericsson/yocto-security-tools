@@ -104,7 +104,7 @@ _OMITTED_RE = re.compile(r'^(?P<file>\S.*?): omitted\b')
 # silently truncate the block at an ordinary body line such as ``Note: ...``.
 _TRAILER_RE = re.compile(r'^(?P<key>[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*):\s')
 _TRAILER_KEYS = frozenset({
-    'acked-by', 'assisted-by', 'bug', 'cc', 'change-id', 'closes',
+    'acked-by', 'ai-generated', 'assisted-by', 'bug', 'cc', 'change-id', 'closes',
     'co-authored-by', 'cve', 'fixes', 'link', 'origin', 'patch-mainline',
     'references', 'reported-by', 'reviewed-by', 'signed-off-by',
     'suggested-by', 'tested-by', 'upstream-status',
@@ -132,7 +132,7 @@ def is_note_block_start(line: str) -> bool:
 
 
 def _is_trailer(line: str) -> bool:
-    """Whether a line is a git trailer (``Assisted-by:``, ``CVE:``, ...)."""
+    """Whether a line is a git trailer (``AI-Generated:``, ``CVE:``, ...)."""
     match = _TRAILER_RE.match(line)
     if match is None:
         return False
@@ -225,7 +225,7 @@ def parse_conflict_notes(commit_msg: str) -> list[FileStanza]:
     """Extract the per-file stanzas of the ``Conflicts Resolved:`` block.
 
     The block starts at the first heading :func:`is_note_block_start`
-    recognises. Git trailers close the current stanza (so an ``Assisted-by:``
+    recognises. Git trailers close the current stanza (so an ``AI-Generated:``
     trailer is not charged to it), and the agent-generated change summary ends
     parsing. ``<file>: omitted (...)`` one-liners are exempt wherever they
     appear, including their wrapped continuation lines — but the same text as a

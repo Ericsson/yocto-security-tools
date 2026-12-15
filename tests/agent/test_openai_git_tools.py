@@ -455,7 +455,7 @@ def test_followup_commit_stages_only_named_paths_and_adds_trusted_provenance(
     assert _git(repo, "status", "--porcelain").stdout == ""
     message = _git(repo, "log", "-1", "--format=%B").stdout
     assert message.startswith("repair build metadata\n\nKeep the stable layout.")
-    assert message.count("Assisted-by: openai:gpt-test") == 1
+    assert message.count("AI-Generated: yocto-security-tools:gpt-test") == 1
 
 
 def test_amend_no_edit_records_repair_without_changing_message_or_generation(
@@ -487,13 +487,13 @@ def test_amend_replacement_message_is_bounded_and_has_trusted_provenance(reposit
     result = runtime.dispatch("git_amend", {
         "paths": ["a.c"],
         "message_mode": "replace",
-        "message": "replacement subject\n\nAssisted-by: openai:spoofed",
+        "message": "replacement subject\n\nAI-Generated: yocto-security-tools:spoofed",
     })
     assert result.success
     message = _git(repo, "log", "-1", "--format=%B").stdout
     assert message.startswith("replacement subject")
-    assert message.count("Assisted-by: openai:") == 1
-    assert "Assisted-by: openai:gpt-test" in message
+    assert message.count("AI-Generated: yocto-security-tools:") == 1
+    assert "AI-Generated: yocto-security-tools:gpt-test" in message
 
 
 def test_amend_preflights_existing_commit_scope_before_staging(repository):
@@ -737,10 +737,10 @@ def test_commit_message_and_config_strings_never_become_git_options(repository):
 
 def test_typed_commit_message_replaces_spoofed_native_provenance():
     message = build_typed_commit_message(
-        "subject\n\n Assisted-By: OpenAI:spoof\n\nbody", "trusted-model")
+        "subject\n\n AI-Generated: yocto-security-tools:spoof\n\nbody", "trusted-model")
     assert message.startswith("subject\n\n\nbody")
-    assert message.count("Assisted-by: openai:") == 1
-    assert message.endswith("Assisted-by: openai:trusted-model\n")
+    assert message.count("AI-Generated: yocto-security-tools:") == 1
+    assert message.endswith("AI-Generated: yocto-security-tools:trusted-model\n")
 
 
 def test_cherry_pick_starts_when_every_changed_path_is_allowed(repository):
@@ -927,7 +927,7 @@ def test_conflict_restore_stage_continue_and_trusted_message(repository):
     assert message.startswith("upstream subject\n\nupstream body")
     assert "Signed-off-by: Up Stream" in message
     assert message.count("Backport-resolution: adapted stable API") == 1
-    assert message.count("Assisted-by: openai:gpt-test") == 1
+    assert message.count("AI-Generated: yocto-security-tools:gpt-test") == 1
     assert not editor_marker.exists()
 
 
@@ -936,13 +936,13 @@ def test_commit_message_builder_is_idempotent_and_preserves_original():
         "subject\n\nbody\n\n(cherry picked from commit abc)\n\n"
         " Backport-Resolution: spoofed note\n\n"
         "\tASSISTED-BY: OPENAI:spoofed-model\n\n"
-        "Backport-resolution: old note\n\nAssisted-by: openai:old-model\n")
+        "Backport-resolution: old note\n\nAI-Generated: yocto-security-tools:old-model\n")
     first = build_cherry_pick_message(original, "new note", "new-model")
     second = build_cherry_pick_message(first, "new note", "new-model")
     assert first == second
     assert first.startswith("subject\n\nbody\n\n(cherry picked from commit abc)")
     assert first.count("Backport-resolution:") == 1
-    assert first.count("Assisted-by: openai:") == 1
+    assert first.count("AI-Generated: yocto-security-tools:") == 1
 
 
 def test_abort_and_skip_require_active_cherry_pick(repository):

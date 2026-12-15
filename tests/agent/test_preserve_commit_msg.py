@@ -42,7 +42,7 @@ class TestPreserveOriginalCommitMessage:
             "src/transport.c (1 conflict):\n"
             "- Upstream uses ssh2_ntohu32(); stable uses _libssh2_ntohu32().\n"
             "\n"
-            "Assisted-by: kiro:claude-sonnet-4.6\n"
+            "AI-Generated: kiro:claude-sonnet-4.6\n"
         )
 
         def git_side_effect(args, cwd):
@@ -93,7 +93,7 @@ class TestPreserveOriginalCommitMessage:
             "src/transport.c (1 conflict):\n"
             "- Upstream uses ssh2_ntohu32(); stable uses _libssh2_ntohu32().\n"
             "\n"
-            "Assisted-by: kiro:claude-sonnet-4.6\n"
+            "AI-Generated: kiro:claude-sonnet-4.6\n"
         )
 
         def git_side_effect(args, cwd):
@@ -233,7 +233,7 @@ class TestPreserveOriginalCommitMessage:
             "Conflicts Resolved:\n\n"
             "src/transport.c (1 conflict):\n"
             "- adapted\n\n"
-            "Assisted-by: kiro:claude-sonnet-4.6\n"
+            "AI-Generated: kiro:claude-sonnet-4.6\n"
         )
 
         def git_side_effect(args, cwd):
@@ -263,7 +263,7 @@ class TestDedupeDuplicateNoteBlocks:
     When the resolution loop runs the AI backend more than once for the
     same CVE (e.g. a conflict is resolved, then a later ptest/build
     failure triggers another AI session), the backend may append a
-    fresh ``Conflicts Resolved:`` / ``Assisted-by:`` block on top of the
+    fresh ``Conflicts Resolved:`` / ``AI-Generated:`` block on top of the
     one already present from an earlier attempt instead of updating it
     in place, producing duplicated justification text in the final
     commit message.
@@ -276,17 +276,17 @@ class TestDedupeDuplicateNoteBlocks:
             "Conflicts Resolved:\n\n"
             "src/transport.c (1 conflict):\n"
             "- resolution details from attempt 1\n\n"
-            "Assisted-by: kiro:claude-sonnet-5\n\n"
+            "AI-Generated: kiro:claude-sonnet-5\n\n"
             "Conflicts Resolved:\n\n"
             "src/transport.c (1 conflict):\n"
             "- resolution details from attempt 2\n\n"
-            "Assisted-by: kiro:claude-sonnet-5\n"
+            "AI-Generated: kiro:claude-sonnet-5\n"
         )
 
         deduped = _dedupe_agent_notes(msg)
 
         assert deduped.count("Conflicts Resolved:") == 1
-        assert deduped.count("Assisted-by:") == 1
+        assert deduped.count("AI-Generated:") == 1
         assert "attempt 1" not in deduped
         assert "attempt 2" in deduped
         assert UPSTREAM_SUBJECT in deduped
@@ -299,7 +299,7 @@ class TestDedupeDuplicateNoteBlocks:
             "Conflicts Resolved:\n\n"
             "src/transport.c (1 conflict):\n"
             "- resolution details\n\n"
-            "Assisted-by: kiro:claude-sonnet-5\n"
+            "AI-Generated: kiro:claude-sonnet-5\n"
         )
 
         assert _dedupe_agent_notes(msg) == msg
@@ -317,11 +317,11 @@ class TestDedupeDuplicateNoteBlocks:
             "Conflicts Resolved:\n\n"
             "libarchive/archive_read_support_format_rar5.c (1 conflict):\n"
             "- resolution details from attempt 1\n\n"
-            "Assisted-by: kiro:claude-sonnet-5\n\n"
+            "AI-Generated: kiro:claude-sonnet-5\n\n"
             "Conflicts Resolved:\n\n"
             "libarchive/archive_read_support_format_rar5.c (1 conflict):\n"
             "- resolution details from attempt 2\n\n"
-            "Assisted-by: kiro:claude-sonnet-5\n"
+            "AI-Generated: kiro:claude-sonnet-5\n"
         )
 
         def git_side_effect(args, cwd):
@@ -346,7 +346,7 @@ class TestDedupeDuplicateNoteBlocks:
         final_msg = mock_run.call_args[0][0][-1]
 
         assert final_msg.count("Conflicts Resolved:") == 1
-        assert final_msg.count("Assisted-by:") == 1
+        assert final_msg.count("AI-Generated:") == 1
         assert "attempt 1" not in final_msg
         assert "attempt 2" in final_msg
         assert "Changes from upstream commit" in final_msg

@@ -36,7 +36,7 @@ src/foo.c (2 conflicts):
 - Adapted foo_v2() to the foo_v1() signature present in 1.2.x.
 - Member renamed netdev->ndev in the original patch.
 
-Assisted-by: kiro:claude-sonnet-4-20250514
+AI-Generated: kiro:claude-sonnet-4-20250514
 """
 
 
@@ -104,7 +104,7 @@ def test_trailer_ends_the_block():
         'src/foo.c (1 conflict):',
         '- one two three',
         '',
-        'Assisted-by: kiro:model',
+        'AI-Generated: kiro:model',
         'CVE: CVE-2024-1234',
     )
     stanza = parse_conflict_notes(msg)[0]
@@ -191,12 +191,12 @@ def test_omitted_line_inside_a_stanza_is_prose():
 
 
 def test_prose_after_the_trailers_is_charged():
-    """Narration appended below `Assisted-by:` is not exempt."""
+    """Narration appended below `AI-Generated:` is not exempt."""
     msg = notes(
         'src/foo.c (1 conflict):',
         '- Adapted foo_v2() to the stable API.',
         '',
-        'Assisted-by: kiro:model',
+        'AI-Generated: kiro:model',
         '',
         words(60),
     )
@@ -371,7 +371,7 @@ def test_trailer_words_are_not_charged_to_the_last_stanza():
         'src/foo.c (1 conflict):',
         words(MAX_WORDS_SOFT - 1),
         '',
-        'Assisted-by: kiro:claude-sonnet-4-20250514',
+        'AI-Generated: kiro:claude-sonnet-4-20250514',
         'Signed-off-by: A Developer <dev@example.com>',
     )
     assert check_note_budget(msg) == []

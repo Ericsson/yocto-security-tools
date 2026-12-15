@@ -490,7 +490,7 @@ the exact format below. Do not use shell redirection. For a native backend,
 do not edit Git-internal files: supply a concise resolution note to the
 advertised typed continuation operation. Trusted host code preserves the
 original message and appends one `Backport-resolution:` line plus one
-`Assisted-by: openai:<model>` trailer. If a later repair is needed after that
+`AI-Generated: yocto-security-tools:<model>` trailer. If a later repair is needed after that
 commit, build the repaired source and use the typed `git_amend` operation with
 the exact repair paths and `message_mode=no_edit`. Use typed `git_commit` only
 for an intentionally separate follow-up commit; its bounded message receives
@@ -502,7 +502,7 @@ first. If it already contains a `Conflicts Resolved:` block from a previous
 attempt, **update that existing block in place** — amend it to reflect the
 current state of the resolution — rather than appending a second block. The
 final CLI-created commit message must contain exactly one
-`Conflicts Resolved:` block and one `Assisted-by:` trailer. For a native retry,
+`Conflicts Resolved:` block and one `AI-Generated:` trailer. For a native retry,
 inspect the current commit through typed Git inspection, make and build the
 repair, then use typed amend with `message_mode=no_edit`. A bounded replacement
 message is available only when preserving the current message is inappropriate;
@@ -568,6 +568,6 @@ Rules:
 - Do NOT add a "Changes from upstream" section (the agent generates that)
 - For a CLI backend, if you adapted the patch (not a verbatim cherry-pick), add a trailer line
   after a blank line at the end of the commit message:
-  `Assisted-by: <backend>:<model>` where `<backend>` and `<model>` are the
+  `AI-Generated: <backend>:<model>` where `<backend>` and `<model>` are the
   **Backend** and **Model** values from the context header (e.g.
-  `Assisted-by: kiro:claude-sonnet-4-20250514`)
+  `AI-Generated: kiro:claude-sonnet-4-20250514`)

@@ -353,7 +353,7 @@ def test_socket_guarded_manual_edit_build_finish_and_request_sequence(
     assert workspace.neighbor.read_bytes() == neighbor_before
     message = _git(workspace.repo, "log", "-1", "--format=%B")
     assert "Backport-resolution:" in message
-    assert "Assisted-by: openai:socket-model" in message
+    assert "AI-Generated: yocto-security-tools:socket-model" in message
     assert not (workspace.repo / ".git" / "hooks" / "pre-commit").exists()
     assert not (workspace.repo / ".git" / "hooks" / "cve-agent-allowed-files").exists()
     audit = workspace.agent / "recipe-CVE-2099-0001-ai-changes.log"
@@ -518,7 +518,7 @@ def test_socket_cherry_pick_conflict_resolution_has_trusted_provenance(
     message = _git(workspace.repo, "log", "-1", "--format=%B")
     assert "(cherry picked from commit" in message
     assert "Backport-resolution: Kept the downstream API spelling." in message
-    assert "Assisted-by: openai:socket-model" in message
+    assert "AI-Generated: yocto-security-tools:socket-model" in message
     all_calls = [
         call["function"]["name"]
         for request in server.requests
