@@ -25,6 +25,7 @@ from .git_ops import (
     find_exact_tag,
     git_clean_workspace,
     has_conflict_state,
+    is_ancestor_of_head,
     is_bad_object,
     is_merge_commit,
     merge_mainline_guidance,
@@ -693,6 +694,22 @@ def _handle_no_clean_apply(workspace_path, hashes, series, make_state, recipe,
             # clear reason (regression: python3-ecdsa CVE-2026-33936,
             # python3-twisted CVE-2026-42304, both single merge-commit
             # fixes with no mainline_parent in their metadata).
+            shipped = [commit for commit in hashes
+                       if is_ancestor_of_head(workspace_path, commit)]
+            if len(shipped) == len(hashes):
+                # Every candidate is already in this version's history (iperf3
+                # CVE-2026-71217 on blacksail: 3.22.1 contains 494dd377), not
+                # a merge: either the fix shipped, or the metadata names the
+                # wrong commit (regreSSHion, see is_ancestor_of_head). Only a
+                # human can say which, so this stays a failure.
+                listed = ", ".join(commit[:12] for commit in shipped[:3])
+                logger.error("Every fix commit is already an ancestor of HEAD "
+                             "(%s) — nothing could be attempted", listed)
+                raise PatchError(
+                    f"Every fix commit is already an ancestor of HEAD ({listed}): "
+                    "the source may already contain the fix, or the CVE metadata "
+                    "names the wrong commit; check which before marking the CVE "
+                    "not affected; nothing to resolve")
             logger.error(
                 "Every candidate commit is a merge commit requiring an "
                 "explicit --mainline-parent, which was not supplied — "
