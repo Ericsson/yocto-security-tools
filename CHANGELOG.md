@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **cve-corrector**: The meta-layer commit message now carries the
   `AI-Generated:` trailer found in the new patches, not only the patches
   themselves.
+### Fixed
+
+- **cve-corrector**: When every fix commit is already an ancestor of HEAD (the
+  version already ships it, or the metadata names the wrong commit), the
+  failure now says so instead of "Every candidate commit is a merge commit
+  requiring an explicit --mainline-parent". The CVE still fails: only a human
+  can tell which of the two it is.
 
 ## [1.4] - 2026-12-08
 

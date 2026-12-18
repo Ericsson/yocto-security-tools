@@ -130,3 +130,26 @@ def test_no_guidance_when_a_mainline_was_given_but_nothing_applied(
                                mainline_parent=1)
 
     assert MERGE_MAINLINE_REQUIRED_CODE not in str(raised.value)
+
+
+def test_fix_already_in_the_source_is_not_called_a_merge(tmp_path, monkeypatch):
+    """Every candidate already an ancestor of HEAD (iperf3 CVE-2026-71217 on
+    blacksail) is reported as such, not as an ambiguous merge, and stays a
+    failure: the metadata may name the wrong commit."""
+    repo = tmp_path / 'src'
+    repo.mkdir()
+    git(repo, 'init', '-b', 'main')
+    (repo / 'pkg.py').write_text('fixed\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-m', 'fix the overflow')
+    fix = git_hash(repo)
+    (repo / 'pkg.py').write_text('fixed\nlater\n')
+    git(repo, 'commit', '-qam', 'release 3.22.1')
+    monkeypatch.setattr('cve_corrector.workflow.save_workflow_state', lambda s: None)
+
+    with pytest.raises(PatchError) as raised:
+        _handle_no_clean_apply(repo, [fix], [], lambda *a: None, 'recipe')
+
+    message = str(raised.value)
+    assert f'already an ancestor of HEAD ({fix[:12]})' in message
+    assert 'merge' not in message and MERGE_MAINLINE_REQUIRED_CODE not in message
