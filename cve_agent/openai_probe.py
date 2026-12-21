@@ -87,7 +87,8 @@ class ProviderConformanceProbe:
             "role": "user",
             "content": (
                 "Call probe_echo once with value " + _PROBE_MARKER
-                + "; do not answer in prose."),
+                + ". Do not answer in prose before the call; after the tool "
+                "result arrives, reply with the single word DONE."),
         }]
         call_response = self.client.complete(messages, tools)
         if len(call_response.tool_calls) != 1:

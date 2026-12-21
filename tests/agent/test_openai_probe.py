@@ -55,6 +55,20 @@ def test_probe_runs_fixed_bounded_tool_conversation_without_source_data():
     assert continuation[-1]["tool_call_id"] == "probe-1"
 
 
+def test_probe_prompt_permits_final_reply_after_tool_result():
+    """A 'do not answer in prose' prompt made models re-call the tool forever."""
+    marker = "cve-agent-provider-probe-v1"
+    client = ScriptedProbeClient([
+        _text(), _tool(json.dumps({"value": marker})), _text("DONE"), _text("DONE"),
+    ])
+
+    ProviderConformanceProbe(client, ProviderCapabilities()).run()
+
+    prompt = client.requests[1][0][0]["content"]
+    assert "after the tool result" in prompt
+    assert "reply with the single word DONE" in prompt
+
+
 @pytest.mark.parametrize("arguments", ["{", "{}", '{"value":"wrong"}'])
 def test_probe_rejects_malformed_or_incorrect_tool_arguments(arguments):
     client = ScriptedProbeClient([_text(), _tool(arguments)])
