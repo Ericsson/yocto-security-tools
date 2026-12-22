@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   themselves.
 ### Fixed
 
+- **cve-agent**: `git_amend` with `message_mode=no_edit` now leaves the
+  `AI-Generated:` trailer on the commit. Before, a repair of the corrector's
+  clean cherry-pick kept the message unchanged, so a patch the model had
+  rewritten carried no mark of it.
 - **cve-corrector**: When every fix commit is already an ancestor of HEAD (the
   version already ships it, or the metadata names the wrong commit), the
   failure now says so instead of "Every candidate commit is a merge commit

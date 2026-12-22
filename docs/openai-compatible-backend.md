@@ -34,7 +34,9 @@ data, never arbitrary options. Cherry-pick start/continue/abort/skip are
 separate tools. `git_commit(paths, message)` stages only the named authorized
 paths and creates a bounded follow-up commit.
 `git_amend(paths, message_mode, message?)` uses either fixed
-`message_mode=no_edit` or a bounded replacement message. The host checks the
+`message_mode=no_edit` or a bounded replacement message. Either way the
+host leaves exactly one `AI-Generated: yocto-security-tools:<model>` trailer
+on the amended commit, even when the commit it amends had none. The host checks the
 repository state, NUL-delimited staged set, regular-file modes, and allowed-file
 scope before execution and verifies the resulting commit afterward.
 

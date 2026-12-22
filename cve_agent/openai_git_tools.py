@@ -637,7 +637,8 @@ GIT_TOOL_CONTRACTS: dict[str, ToolContract] = {
                 "array", "Exact session-authorized repair files.", required=True,
                 min_items=1, max_items=MAX_GIT_PATHS, item_type="string"),
             "message_mode": FieldContract(
-                "string", "Keep the current message or replace it with bounded text.",
+                "string", "Keep the current message or replace it with bounded text. "
+                "Either way the host adds its provenance trailer.",
                 required=True, enum=("no_edit", "replace")),
             "message": FieldContract(
                 "string", "Required only when message_mode is replace.",
@@ -725,17 +726,32 @@ def build_typed_commit_message(message: str, model: str) -> str:
         raise ToolValidationError("commit message contains a control character")
     if len(message.encode("utf-8")) > MAX_COMMIT_MESSAGE_BYTES:
         raise ToolValidationError("commit message exceeds its byte limit")
-    retained = [
-        line for line in message.rstrip().splitlines()
-        if not line.lstrip().casefold().startswith(_PROVENANCE_PREFIXES)
-    ]
-    body = "\n".join(retained).rstrip()
+    body = _strip_provenance(message)
     if not body.strip():
         raise ToolValidationError("commit message must not be empty")
     result = f"{body}\n\nAI-Generated: {NATIVE_HARNESS}:{model}\n"
     if len(result.encode("utf-8")) > MAX_COMMIT_MESSAGE_BYTES:
         raise ToolValidationError("commit message exceeds its byte limit")
     return result
+
+
+def build_amend_message(original: str, model: str) -> str:
+    """Return HEAD's message with exactly one trusted provenance trailer.
+
+    A ``no_edit`` amend keeps the message, but the commit it amends may be
+    the corrector's own clean cherry-pick, made before any model ran and so
+    without a trailer. The repair is the model's work and must be marked.
+    """
+    return f"{_strip_provenance(original)}\n\nAI-Generated: {NATIVE_HARNESS}:{model}\n"
+
+
+def _strip_provenance(message: str) -> str:
+    """Return ``message`` without host-owned provenance lines."""
+    retained = [
+        line for line in message.rstrip().splitlines()
+        if not line.lstrip().casefold().startswith(_PROVENANCE_PREFIXES)
+    ]
+    return "\n".join(retained).rstrip()
 
 
 def _conflict_side(lines: Sequence[str], start_line: int) -> dict[str, object]:
@@ -1278,27 +1294,24 @@ class GitToolRuntime(FileToolRuntime):
     def _git_amend(self, arguments: dict[str, object]) -> _ExecutionResult:
         mode = self._required_string(arguments, "message_mode")
         message_value = arguments.get("message")
+        message: str | None = None
         if mode == "no_edit":
             if message_value is not None:
                 raise ToolValidationError(
                     "message is accepted only when message_mode is replace")
-            argv = ["commit", "--amend", "--only", "--no-edit", "--"]
-            message: str | None = None
         else:
             if not isinstance(message_value, str):
                 raise ToolValidationError(
                     "message is required when message_mode is replace")
             message = build_typed_commit_message(message_value, self._model)
-            argv = []
 
         amend_head = self._preflight_amend_scope()
+        if message is None:
+            message = build_amend_message(
+                self._commit_message(amend_head), self._model)
         paths, staged = self._stage_commit_paths(arguments, "git_amend")
         if self._preflight_amend_scope() != amend_head:
             raise GitStateError("HEAD changed while preparing the amend", {})
-        if message is None:
-            return self._record_commit(
-                "amend", [*argv, *paths], paths, staged, exact_commit_paths=False,
-                expected_head=amend_head)
         with self._temporary_commit_message(message) as message_path:
             return self._record_commit(
                 "amend",
@@ -1309,6 +1322,12 @@ class GitToolRuntime(FileToolRuntime):
                 exact_commit_paths=False,
                 expected_head=amend_head,
             )
+
+    def _commit_message(self, commit: str) -> str:
+        result = self._executor.run(
+            "show_metadata", ["show", "-s", "--format=%B", commit])
+        self._require_complete(result, "Git show message")
+        return result.stdout
 
     def _git_cherry_pick_start(self, arguments: dict[str, object]) -> _ExecutionResult:
         self._require_current_trusted_head()
