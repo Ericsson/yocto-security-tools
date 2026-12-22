@@ -458,13 +458,11 @@ def test_followup_commit_stages_only_named_paths_and_adds_trusted_provenance(
     assert message.count("AI-Generated: yocto-security-tools:gpt-test") == 1
 
 
-def test_amend_no_edit_records_repair_without_changing_message_or_generation(
-        repository):
+def test_amend_no_edit_marks_an_unmarked_commit_and_keeps_its_message(repository):
     repo, _, _ = repository
     (repo / "a.c").write_text("picked\n", encoding="utf-8")
     _git(repo, "add", "--", "a.c")
-    before = _commit(repo, "picked fix")
-    original_message = _git(repo, "log", "-1", "--format=%B").stdout
+    before = _commit(repo, "picked fix\n\nUpstream-Status: Backport [x]")
     (repo / "a.c").write_text("amended\n", encoding="utf-8")
     runtime = _runtime(repo, {"a.c"})
     result = runtime.dispatch("git_amend", {
@@ -473,8 +471,23 @@ def test_amend_no_edit_records_repair_without_changing_message_or_generation(
     assert result.payload["amended"] is True
     assert result.audit.generation == 0
     assert _git(repo, "rev-parse", "HEAD").stdout.strip() != before
-    assert _git(repo, "log", "-1", "--format=%B").stdout == original_message
+    assert _git(repo, "log", "-1", "--format=%B").stdout.rstrip("\n") == (
+        "picked fix\n\nUpstream-Status: Backport [x]\n\n"
+        "AI-Generated: yocto-security-tools:gpt-test")
     assert _git(repo, "show", "HEAD:a.c").stdout == "amended\n"
+
+
+def test_amend_no_edit_keeps_one_trailer_on_a_marked_commit(repository):
+    repo, _, _ = repository
+    (repo / "a.c").write_text("picked\n", encoding="utf-8")
+    _git(repo, "add", "--", "a.c")
+    _commit(repo, "picked fix\n\nAI-Generated: yocto-security-tools:gpt-test")
+    original_message = _git(repo, "log", "-1", "--format=%B").stdout
+    (repo / "a.c").write_text("amended\n", encoding="utf-8")
+    runtime = _runtime(repo, {"a.c"})
+    assert runtime.dispatch("git_amend", {
+        "paths": ["a.c"], "message_mode": "no_edit"}).success
+    assert _git(repo, "log", "-1", "--format=%B").stdout == original_message
 
 
 def test_amend_replacement_message_is_bounded_and_has_trusted_provenance(repository):
