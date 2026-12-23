@@ -196,3 +196,17 @@ typed runtime and Git flows), and `test_openai_compatibility.py` (Ollama UX,
 instructions, and documentation). `test_openai_live.py` is skipped unless the
 operator explicitly sets `CVE_AGENT_LIVE_OPENAI_TEST=1`; it creates a
 disposable repository and requires a read-only tool/finish flow.
+
+## Other Top-Level Directories
+
+| Path | Responsibility |
+|------|---------------|
+| `cve_agent/interdiff.py` | Interdiff generation between upstream fix and resolved patch, plus whitespace-damage repair |
+| `cve_agent/kiro_stream.py` | Console renderer for `kiro-cli` stream-json events |
+| `cve_agent/metrics.py` | ANSI stripping and Kiro credit parsing from CLI output |
+| `cve_agent/commit_notes.py` | Length budget and parser for the AI's `Conflicts Resolved:` commit notes (also a commit-msg hook) |
+| `fuzz/` | Fuzz targets (`fuzz_commit_notes.py`, `fuzz_patch.py`, `fuzz_url_parser.py`) run by ClusterFuzzLite (`.clusterfuzzlite/`, `.github/workflows/cflite.yml`) |
+| `tools/` | Plotting scripts for benchmark, corrector, and judge results (`plot_*.py`, shared `_plot_common.py`); see `tools/README.md` |
+| `tests/benchmark/` | Model benchmark: `run_benchmark.sh`, `run_openai_benchmark.sh`, `bench_lib.py`, committed rosters (`benchmark-roster*.json`); see its `README.md` |
+| `docs/` | Per-tool and per-feature user docs (e.g. `cve-agent.md`, `openai-compatible-backend.md`, `result-schema.md`, `semantic-security-validation.md`) |
+| `.kiro/agents/` | Kiro agent definitions (`yocto-cve-backport*.json`) installed by `cve_agent/setup.py` |

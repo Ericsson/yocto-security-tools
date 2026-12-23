@@ -8,10 +8,10 @@ sequenceDiagram
     participant Extractor as cve-metadata-extractor
     participant Corrector as cve-corrector
     participant Agent as cve-agent
-    participant AI as kiro-cli
+    participant AI as AI backend (kiro / claude / openai)
 
     User->>Extractor: --yocto-summary cve-summary.json
-    Extractor->>Extractor: Query Debian, OSV, NVD, UCT
+    Extractor->>Extractor: Query Debian, OSV, NVD/CVEListV5, UCT
     Extractor-->>User: cve-metadata.json
 
     User->>Agent: --cve-id CVE-XXXX --cve-info cve-metadata.json --trust
@@ -52,7 +52,7 @@ flowchart TD
 - Sources run in registration order; results are merged
 - Hash deduplication by commit SHA
 - Component name deduced from source data or `--cve-component-name` override
-- OE status check is optional (`--check-oe-status` flag)
+- OE status check is optional (`--check-oe` flag; `--oe-branch` selects branches)
 
 ## Corrector Workflow (State Machine)
 
@@ -104,8 +104,9 @@ flowchart TD
 
     CheckExit -->|0 SUCCESS| Done["Return SUCCESS"]
     CheckExit -->|11 ALREADY_APPLIED| Skip["Return SKIPPED"]
+    CheckExit -->|16 IGNORED_BY_STATUS| Skip
     CheckExit -->|12 NOT_APPLICABLE| Skip
-    CheckExit -->|Unrecoverable 2,5-10| Escalate["Return ESCALATED"]
+    CheckExit -->|Unrecoverable 2,5-10,17| Escalate["Return FAILED/SKIPPED per exit code"]
     CheckExit -->|Recoverable 1,3,4| ResLoop["Resolution Loop"]
 
     ResLoop --> BuildContext["Build AI context"]
@@ -230,7 +231,7 @@ other code is resolved immediately without spawning an AI session.
 | Exit Code | Constant | Agent Action | Retry Behavior |
 |-----------|----------|---------------|-----------------|
 | 0 | `EXIT_SUCCESS` | Empty-cherry-pick check, then `_handle_clean_apply()` | None — no AI session; SUCCESS or SKIPPED (fix already in tree) |
-| 1 | `EXIT_CONFLICT` | Enter `_resolution_loop()`: build context → AI session → approval → `--continue` | Up to `--max-retries` (default 3) attempts per step; step change (e.g. conflict → build) resets the attempt counter; `--max-total-attempts` caps the sum across all steps |
+| 1 | `EXIT_CONFLICT` | Enter `_resolution_loop()`: build context → AI session → approval → `--continue` | Up to `--max-retries` (default 3) attempts per step; step change (e.g. conflict → build) resets the attempt counter; `AgentConfig.max_total_attempts` (no CLI flag; 0 = uncapped) caps the sum across all steps |
 | 2 | `EXIT_CHECKOUT_ERROR` | Immediate `FAILED` (unrecoverable) | None |
 | 3 | `EXIT_PTEST_ERROR` | Enter `_resolution_loop()`; a session that leaves `HEAD` unchanged is detected as a no-op and retried immediately without human approval | Same retry/step-reset rules as exit 1 |
 | 4 | `EXIT_BUILD_ERROR` | Enter `_resolution_loop()`; same no-op short-circuit as ptest | Same retry/step-reset rules as exit 1 |
@@ -265,6 +266,7 @@ counter above):
   `ESCALATED` ("Max retries exhausted at step ...")
 
 
+## Batch Processing (`--cve-list`)
 
 ```mermaid
 flowchart TD
@@ -273,9 +275,27 @@ flowchart TD
     Loop --> Process["process_single_cve()"]
     Process --> Result{"Status?"}
     Result -->|SUCCESS/RESOLVED| Next["Continue to next"]
-    Result -->|FAILED/ESCALATED| Check{"--continue-on-error?"}
+    Result -->|FAILED/ESCALATED| Check{"--trust?"}
     Check -->|yes| Next
-    Check -->|no| Stop["Stop batch"]
+    Check -->|no| Ask{"Prompt: skip and continue? [Y/n]"}
+    Ask -->|Y| Next
+    Ask -->|n| Stop["Stop batch"]
     Next --> Loop
     Loop --> Summary["Print batch summary"]
 ```
+
+## OE Backport Workflow
+
+`cve-oe-backport` is a standalone path for CVEs already fixed in a merged OE
+branch. It does not use devtool or the AI agent.
+
+```mermaid
+flowchart TD
+    A["cve-metadata-extractor --check-oe"] --> B["cve-metadata.json + oe-status-cache.json"]
+    B --> C["cve-oe-backport --repo-dir --layer-dir [--dry-run]"]
+    C --> D["Plan: patch + bbappend per CVE/package"]
+    D --> E["Write into existing layer (skipped with --dry-run)"]
+    E --> F["Human review, build, commit"]
+```
+
+See `docs/cve-oe-backport.md` for the full walkthrough.
