@@ -138,53 +138,52 @@ def test_recorded_commits_are_full_length_hex(rosters, metadata):
     assert not bad, f'unusable commit spellings: {bad}'
 
 
-def test_patch_urls_resolve_to_a_recorded_fix_commit(rosters, metadata):
-    """``patches[0]`` heads the ``--fix-url`` chain on an agent-driven re-run.
+def _recorded_commits(entry):
+    """Every commit the metadata names as part of the recorded fix."""
+    recorded = [c.lower() for c in (entry.get('hashes') or [])]
+    for series in entry.get('series') or []:
+        recorded += [c.lower() for c in (series.get('commits') or [])]
+    return recorded
+
+
+def _patch_url_candidates(entry):
+    """Each ``patches`` URL, matched by its extracted commit hash."""
+    return [(url, extract_commit_hash(url)) for url in entry.get('patches') or []]
+
+
+def _hash_detail_candidates(entry):
+    """Each ``hash_details`` entry, matched by its own ``hash`` field."""
+    return [(d.get('hash'), d.get('hash')) for d in entry.get('hash_details') or []]
+
+
+@pytest.mark.parametrize(('candidates_of', 'message'), [
+    (_patch_url_candidates, 'patch URLs that are not the recorded fix'),
+    (_hash_detail_candidates, 'hash_details for commits that are not the fix'),
+], ids=['patch_urls', 'hash_details'])
+def test_only_recorded_fix_commits_are_offered(rosters, metadata, candidates_of, message):
+    """``patches[0]`` heads the ``--fix-url`` chain on an agent-driven re-run,
+    and ``hash_details`` URLs seed upstream-repo deduction in ``workspace.py``.
 
     ``cve_agent.orchestrator._original_fix_url`` picks the first ``patches``
     entry that resolves to a commit, so an advisory link or a fork's commit
-    sitting at the front sends the re-run at the wrong change.
+    sitting at the front sends the re-run at the wrong change. An entry for a
+    fork's commit in ``hash_details`` points the clone at the wrong project.
     """
     bad = {}
     for cve in sorted(rosters):
         entry = metadata.get(cve)
         if entry is None or cve in _NO_UPSTREAM_GROUND_TRUTH:
             continue
-        recorded = [c.lower() for c in (entry.get('hashes') or [])]
-        for series in entry.get('series') or []:
-            recorded += [c.lower() for c in (series.get('commits') or [])]
+        recorded = _recorded_commits(entry)
         offenders = []
-        for url in entry.get('patches') or []:
-            found = extract_commit_hash(url)
-            if not found or not any(found.lower().startswith(r)
-                                    or r.startswith(found.lower())
+        for label, found in candidates_of(entry):
+            found = (found or '').lower()
+            if not found or not any(found.startswith(r) or r.startswith(found)
                                     for r in recorded):
-                offenders.append(url)
+                offenders.append(label)
         if offenders:
             bad[cve] = offenders
-    assert not bad, f'patch URLs that are not the recorded fix: {bad}'
-
-
-def test_hash_details_only_describe_recorded_fix_commits(rosters, metadata):
-    """``hash_details`` URLs seed upstream-repo deduction in ``workspace.py``.
-
-    An entry for a fork's commit points the clone at the wrong project.
-    """
-    bad = {}
-    for cve in sorted(rosters):
-        entry = metadata.get(cve)
-        if entry is None or cve in _NO_UPSTREAM_GROUND_TRUTH:
-            continue
-        recorded = [c.lower() for c in (entry.get('hashes') or [])]
-        for series in entry.get('series') or []:
-            recorded += [c.lower() for c in (series.get('commits') or [])]
-        offenders = [d.get('hash') for d in entry.get('hash_details') or []
-                     if not any((d.get('hash') or '').lower().startswith(r)
-                                or r.startswith((d.get('hash') or '').lower())
-                                for r in recorded)]
-        if offenders:
-            bad[cve] = offenders
-    assert not bad, f'hash_details for commits that are not the fix: {bad}'
+    assert not bad, f'{message}: {bad}'
 
 
 def test_openssh_exception_carries_no_foreign_project_commits(metadata):
