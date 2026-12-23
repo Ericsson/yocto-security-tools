@@ -27,6 +27,7 @@ from .backend import (
     SessionResult,
     VerifyResult,
 )
+from .openai_deadline import validate_bounded_ints
 
 DEFAULT_OPENAI_BASE_URL = "http://127.0.0.1:11434/v1"
 DEFAULT_MAX_STEPS = 20
@@ -112,13 +113,12 @@ class OpenAIConfig:
                 MAX_SATURATION_GRACE_TURNS_LIMIT,
             ),
         }
-        for field, (label, upper) in bounds.items():
-            value = getattr(self, field)
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise OpenAIConfigurationError(f"{label} must be an integer")
-            if value < 1 or value > upper:
-                raise OpenAIConfigurationError(
-                    f"{label} must be between 1 and {upper}")
+        validate_bounded_ints(
+            self,
+            {field: upper for field, (_, upper) in bounds.items()},
+            error_cls=OpenAIConfigurationError,
+            labels={field: label for field, (label, _) in bounds.items()},
+        )
         temperature = _validate_optional_float(
             self.temperature, "temperature", 0.0, 2.0, exclusive_lower=False)
         top_p = _validate_optional_float(
@@ -283,8 +283,6 @@ class OpenAIConfig:
             top_p=top_p,
             reasoning_effort=reasoning_effort,
         )
-
-    from_options = from_sources
 
 
 def _resolve_model(value: object, environ: Mapping[str, str]) -> str:
@@ -721,10 +719,9 @@ class OpenAICompatibleBackend(AIBackend):
         if self._config is None:
             raise OpenAIConfigurationError("backend 'openai' is not configured")
         from . import get_agent_dir
-        from .openai_client import OpenAIChatCompletionsClient, OpenAIClientError
+        from .openai_client import OpenAIClientError
         from .openai_deadline import SessionDeadline
         from .openai_host_tools import (
-            ApprovalGate,
             OpenAIHostToolRuntime,
             complete_openai_tool_schemas,
         )
@@ -734,7 +731,6 @@ class OpenAICompatibleBackend(AIBackend):
             JSONLTranscript,
             OpenAIAgentLoop,
         )
-        from .openai_ollama import OllamaPreparationClient
 
         started = time.monotonic()
         deadline = SessionDeadline.from_timeout(timeout)
@@ -785,31 +781,11 @@ class OpenAICompatibleBackend(AIBackend):
 
         try:
             if self._profile is not None:
-                transcript.write(
-                    "profile_loaded",
-                    backend="openai",
-                    selector=f"openai-{self._profile.name}",
-                    profile=self._profile.name,
-                    sha256=self._profile.sha256,
-                    capability_digest=self._capabilities.digest,
-                )
-            if self._ollama_config is not None:
-                approvals = ApprovalGate(
-                    interactive,
-                    deadline,
-                    self._approval_provider,
-                    transcript.runtime_event,
-                )
-                ollama_factory = self._ollama_factory or OllamaPreparationClient
-                preparer = ollama_factory(
-                    self._ollama_config,
-                    session_config,
-                    deadline,
-                    environ=os.environ,
-                    event_sink=transcript.runtime_event,
-                    approvals=approvals,
-                )
-                preparer.prepare()
+                self._write_profile_loaded_event(
+                    transcript, f"openai-{self._profile.name}",
+                    self._profile, self._capabilities)
+            self._prepare_ollama(
+                self._ollama_config, session_config, deadline, interactive, transcript)
         except Exception as exc:
             return self._preparation_failure(
                 transcript, deadline, started, exc, secret)
@@ -828,19 +804,8 @@ class OpenAICompatibleBackend(AIBackend):
                 event_sink=transcript.runtime_event,
                 protected_secrets=(secret,) if secret else (),
             )
-            if self._client_factory is None:
-                client = OpenAIChatCompletionsClient(
-                    session_config,
-                    deadline,
-                    event_sink=transcript.client_event,
-                    capabilities=self._capabilities,
-                )
-            else:
-                client = self._client_factory(
-                    session_config,
-                    deadline,
-                    event_sink=transcript.client_event,
-                )
+            client = self._build_client(
+                session_config, deadline, transcript, self._capabilities)
             if self._profile is not None and self._profile.probe.enabled:
                 from .openai_probe import ProviderConformanceProbe, ProviderProbeError
                 transcript.write(
@@ -917,6 +882,50 @@ class OpenAICompatibleBackend(AIBackend):
                 logging.error(
                     "OpenAI session could not remove an untrusted terminal artifact")
         return result
+
+    @staticmethod
+    def _write_profile_loaded_event(transcript, selector: str, profile, capabilities) -> None:
+        """Mirror the resolved provider profile identity into the transcript."""
+        transcript.write(
+            "profile_loaded",
+            backend="openai",
+            selector=selector,
+            profile=profile.name,
+            sha256=profile.sha256,
+            capability_digest=capabilities.digest,
+        )
+
+    def _prepare_ollama(
+        self, ollama_config, config, deadline, interactive: bool, transcript,
+    ) -> None:
+        """Run the shared local-model preparation step, if one is configured."""
+        if ollama_config is None:
+            return
+        from .openai_host_tools import ApprovalGate
+        from .openai_ollama import OllamaPreparationClient
+
+        approvals = ApprovalGate(
+            interactive, deadline, self._approval_provider, transcript.runtime_event,
+        )
+        ollama_factory = self._ollama_factory or OllamaPreparationClient
+        preparer = ollama_factory(
+            ollama_config, config, deadline, environ=os.environ,
+            event_sink=transcript.runtime_event, approvals=approvals,
+        )
+        preparer.prepare()
+
+    def _build_client(self, config, deadline, transcript, capabilities):
+        """Construct the native chat-completions client via the configured factory."""
+        from .openai_client import OpenAIChatCompletionsClient
+
+        if self._client_factory is None:
+            return OpenAIChatCompletionsClient(
+                config, deadline, event_sink=transcript.client_event,
+                capabilities=capabilities,
+            )
+        return self._client_factory(
+            config, deadline, event_sink=transcript.client_event,
+        )
 
     def _should_fallback(self, result, runtime, deadline) -> bool:
         from .result import FailureClass
@@ -1003,10 +1012,8 @@ class OpenAICompatibleBackend(AIBackend):
         transcript_factory,
         tool_schemas,
     ) -> SessionResult:
-        from .openai_client import OpenAIChatCompletionsClient, OpenAIClientError
-        from .openai_host_tools import ApprovalGate
+        from .openai_client import OpenAIClientError
         from .openai_loop import AgentLoopLimits, OpenAIAgentLoop
-        from .openai_ollama import OllamaPreparationClient
         from .openai_probe import ProviderConformanceProbe, ProviderProbeError
 
         fallback = self._fallback
@@ -1047,30 +1054,11 @@ class OpenAICompatibleBackend(AIBackend):
             if hasattr(transcript, "set_provider_attempt"):
                 transcript.set_provider_attempt(
                     "fallback", shared_state.provider_retries)
-            transcript.write(
-                "profile_loaded",
-                backend="openai",
-                selector=policy.selector,
-                profile=profile.name,
-                sha256=profile.sha256,
-                capability_digest=capabilities.digest,
-            )
-            if fallback["ollama"] is not None:
-                approvals = ApprovalGate(
-                    interactive, deadline, self._approval_provider,
-                    transcript.runtime_event)
-                ollama_factory = self._ollama_factory or OllamaPreparationClient
-                ollama_factory(
-                    fallback["ollama"], config, deadline, environ=os.environ,
-                    event_sink=transcript.runtime_event,
-                    approvals=approvals).prepare()
-            if self._client_factory is None:
-                client = OpenAIChatCompletionsClient(
-                    config, deadline, event_sink=transcript.client_event,
-                    capabilities=capabilities)
-            else:
-                client = self._client_factory(
-                    config, deadline, event_sink=transcript.client_event)
+            self._write_profile_loaded_event(
+                transcript, policy.selector, profile, capabilities)
+            self._prepare_ollama(
+                fallback["ollama"], config, deadline, interactive, transcript)
+            client = self._build_client(config, deadline, transcript, capabilities)
             if profile.probe.enabled:
                 probe_result = ProviderConformanceProbe(client, capabilities).run()
                 transcript.write(
@@ -1291,7 +1279,7 @@ class OpenAICompatibleBackend(AIBackend):
         error: Exception,
         secret: str,
     ) -> SessionResult:
-        from .openai_redaction import redact_openai_text
+        from .openai_redaction import bounded_reason, redact_openai_text
         from .result import (
             BuildStatus,
             FailureClass,
@@ -1301,7 +1289,7 @@ class OpenAICompatibleBackend(AIBackend):
         )
 
         reason = redact_openai_text(str(error), (secret,) if secret else ())
-        reason = " ".join(reason.split())[:512]
+        reason = bounded_reason(reason)
         safe_reason = reason or "native provider preparation failed"
         try:
             transcript.write(

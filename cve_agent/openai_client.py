@@ -23,7 +23,7 @@ from typing import Any, Protocol
 import requests
 
 from .openai_backend import OpenAIConfig
-from .openai_deadline import SessionDeadline
+from .openai_deadline import SessionDeadline, validate_bounded_ints
 from .openai_provider import (
     ProviderCapabilities,
     ProviderErrorCode,
@@ -246,12 +246,7 @@ class OpenAIClientLimits:
             "max_identifier_bytes": DEFAULT_MAX_IDENTIFIER_BYTES,
             "max_error_snippet_bytes": DEFAULT_MAX_ERROR_SNIPPET_BYTES,
         }
-        for name, ceiling in ceilings.items():
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError(f"{name} must be an integer")
-            if value < 1 or value > ceiling:
-                raise ValueError(f"{name} must be between 1 and {ceiling}")
+        validate_bounded_ints(self, ceilings)
 
 
 @dataclass(frozen=True)
@@ -347,6 +342,15 @@ class HTTPTransport(Protocol):
 
 
 EventSink = Callable[[OpenAIClientEvent], None]
+
+
+def _header(headers: Mapping[str, str], name: str) -> str | None:
+    """Return the first case-insensitive match for *name*, if present."""
+    expected = name.lower()
+    for key, value in headers.items():
+        if isinstance(key, str) and key.lower() == expected:
+            return value
+    return None
 
 
 class OpenAIChatCompletionsClient:
@@ -667,7 +671,7 @@ class OpenAIChatCompletionsClient:
     def _read_response(self, response: HTTPResponse) -> bytes:
         self._remaining("Chat Completions response read")
         self._validate_response_headers(response.headers)
-        content_length = self._header(response.headers, "Content-Length")
+        content_length = _header(response.headers, "Content-Length")
         if content_length is not None:
             try:
                 declared = int(content_length)
@@ -994,7 +998,7 @@ class OpenAIChatCompletionsClient:
         if not self.capabilities.supports_request_ids:
             return None
         for name in ("x-request-id", "request-id", "traceparent"):
-            candidate = self._header(headers, name)
+            candidate = _header(headers, name)
             if (candidate is not None and candidate.isprintable()
                     and len(candidate.encode("utf-8")) <= 256):
                 return candidate
@@ -1014,7 +1018,7 @@ class OpenAIChatCompletionsClient:
         return normalized[:self.limits.max_error_snippet_bytes]
 
     def _retry_after(self, headers: Mapping[str, str]) -> float | None:
-        value = self._header(headers, "Retry-After")
+        value = _header(headers, "Retry-After")
         if value is None:
             return None
         try:
@@ -1025,22 +1029,13 @@ class OpenAIChatCompletionsClient:
             return None
         return min(delay, self.retry_policy.max_delay)
 
-    @staticmethod
-    def _header(headers: Mapping[str, str], name: str) -> str | None:
-        expected = name.lower()
-        for key, value in headers.items():
-            if isinstance(key, str) and key.lower() == expected:
-                return value
-        return None
-
     def _retry_sleep(
         self, attempt: int, retry_after: float | None,
         status: int | None = None,
     ) -> None:
-        exponential = (
-            self.retry_policy.initial_backoff
-            * self.retry_policy.backoff_multiplier ** (attempt - 1)
-        )
+        exponential = _exponential_backoff_delay(
+            attempt, self.retry_policy.initial_backoff,
+            self.retry_policy.backoff_multiplier, self.retry_policy.max_delay)
         delay = min(
             retry_after if retry_after is not None else exponential,
             self.retry_policy.max_delay,
@@ -1068,29 +1063,7 @@ class OpenAIChatCompletionsClient:
             self._event_sink(event)
 
     def _preflight_json_depth(self, text: str) -> None:
-        depth = 0
-        in_string = False
-        escaped = False
-        for character in text:
-            if in_string:
-                if escaped:
-                    escaped = False
-                elif character == "\\":
-                    escaped = True
-                elif character == '"':
-                    in_string = False
-                continue
-            if character == '"':
-                in_string = True
-            elif character in "[{":
-                depth += 1
-                if depth > self.limits.max_json_depth:
-                    raise OpenAIProtocolError(
-                        "response JSON nesting exceeds the configured limit")
-            elif character in "]}":
-                depth -= 1
-                if depth < 0:
-                    break
+        _preflight_json_depth(text, self.limits.max_json_depth)
 
     @staticmethod
     def _validate_json_tree(
@@ -1099,34 +1072,89 @@ class OpenAIChatCompletionsClient:
         max_nodes: int,
         error_type: type[OpenAIClientError],
     ) -> None:
-        stack = [(value, 1)]
-        nodes = 0
-        while stack:
-            current, depth = stack.pop()
-            nodes += 1
-            if nodes > max_nodes:
-                raise error_type("JSON value exceeds the configured node limit")
+        _validate_json_tree(value, max_depth, max_nodes, error_type)
+
+
+def _preflight_json_depth(
+    text: str,
+    max_depth: int,
+    error_type: type[Exception] = OpenAIProtocolError,
+    message: str = "response JSON nesting exceeds the configured limit",
+) -> None:
+    """Reject excessive bracket nesting before a full JSON parse is attempted."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
             if depth > max_depth:
-                raise error_type("JSON value exceeds the configured nesting limit")
-            if current is None or isinstance(current, (str, bool, int)):
-                continue
-            if isinstance(current, float):
-                if not math.isfinite(current):
-                    raise error_type("JSON value contains a non-finite number")
-                continue
-            if isinstance(current, list):
-                stack.extend((item, depth + 1) for item in current)
-                continue
-            if isinstance(current, dict):
-                if any(not isinstance(key, str) for key in current):
-                    raise error_type("JSON object keys must be strings")
-                stack.extend((item, depth + 1) for item in current.values())
-                continue
-            raise error_type("value contains an unsupported JSON type")
+                raise error_type(message)
+        elif character in "]}":
+            depth -= 1
+            if depth < 0:
+                break
 
 
-def _reject_json_constant(value: str) -> object:
-    raise ValueError(f"non-standard JSON constant: {value}")
+def _validate_json_tree(
+    value: object,
+    max_depth: int,
+    max_nodes: int,
+    error_type: type[Exception],
+    *,
+    node_limit_message: str = "JSON value exceeds the configured node limit",
+    depth_limit_message: str = "JSON value exceeds the configured nesting limit",
+    non_finite_message: str = "JSON value contains a non-finite number",
+    bad_keys_message: str = "JSON object keys must be strings",
+    unsupported_type_message: str = "value contains an unsupported JSON type",
+) -> None:
+    """Walk one decoded JSON value, bounding its shape before it is trusted."""
+    stack = [(value, 1)]
+    nodes = 0
+    while stack:
+        current, depth = stack.pop()
+        nodes += 1
+        if nodes > max_nodes:
+            raise error_type(node_limit_message)
+        if depth > max_depth:
+            raise error_type(depth_limit_message)
+        if current is None or isinstance(current, (str, bool, int)):
+            continue
+        if isinstance(current, float):
+            if not math.isfinite(current):
+                raise error_type(non_finite_message)
+            continue
+        if isinstance(current, list):
+            stack.extend((item, depth + 1) for item in current)
+            continue
+        if isinstance(current, dict):
+            if any(not isinstance(key, str) for key in current):
+                raise error_type(bad_keys_message)
+            stack.extend((item, depth + 1) for item in current.values())
+            continue
+        raise error_type(unsupported_type_message)
+
+
+def _exponential_backoff_delay(
+    attempt: int, base: float, multiplier: float, max_delay: float,
+) -> float:
+    """Return a bounded exponential backoff delay for retry *attempt* (1-based)."""
+    delay = base * multiplier ** (attempt - 1)
+    return min(delay, max_delay)
+
+
+def _reject_json_constant(value: str, message: str | None = None) -> object:
+    raise ValueError(message if message is not None else f"non-standard JSON constant: {value}")
 
 
 def _transport_timeout_kind(error: requests.RequestException) -> str | None:
