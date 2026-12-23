@@ -52,7 +52,7 @@ def workspace(tmp_path: Path) -> Path:
     _git(repo, 'config', 'user.name', 'Test')
     _git(repo, 'config', 'commit.gpgsign', 'false')
 
-    # Upstream release: a build-system marker keeps get_repo_subdir() at None.
+    # Upstream release.
     _commit(repo, 'Makefile', 'all:\n', 'build: add Makefile')
     _commit(repo, 'xmlparse.c', 'line1\nline2\n', 'release 2.6.4')
     _git(repo, 'tag', 'R_2_6_4')

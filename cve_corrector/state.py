@@ -1,9 +1,7 @@
 # Copyright (C) 2026 Ericsson AB
 # SPDX-License-Identifier: MIT
 """Workflow state management for CVE corrector."""
-import contextlib
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,7 +10,6 @@ from shared.exit_codes import (  # noqa: F401
     EXIT_ALREADY_APPLIED,
     EXIT_BUILD_ERROR,
     EXIT_BUILD_PREEXISTING,
-    EXIT_CHECKOUT_ERROR,
     EXIT_CONFLICT,
     EXIT_DEVTOOL_ERROR,
     EXIT_GIT_ERROR,
@@ -218,29 +215,21 @@ def load_cve_metadata(cve_file: Path) -> dict:
 
 def save_workflow_state(state: WorkflowState) -> None:
     """Save workflow state to file for resume (atomic write)."""
-    import tempfile
+    from shared.atomic import atomic_write_text
 
     from .bitbake_ops import get_state_dir  # lazy to avoid circular import
 
     state_dir = get_state_dir()
     state_file = state_dir / f"{state.workspace_path.name}.json"
-    fd, tmp_path = tempfile.mkstemp(dir=state_dir, prefix='.state_', suffix='.json')
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(state.to_dict(), f, indent=2)
-        os.replace(tmp_path, state_file)
-        if (state.workspace_path / '.git').exists():
-            from shared.handoff import HandoffError
+    atomic_write_text(state_file, json.dumps(state.to_dict(), indent=2))
+    if (state.workspace_path / '.git').exists():
+        from shared.handoff import HandoffError
 
-            from .handoff import emit_handoff
-            try:
-                emit_handoff(state, state_dir)
-            except HandoffError as error:
-                raise CorrectorHandoffError(str(error)) from error
-    except Exception:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp_path)
-        raise
+        from .handoff import emit_handoff
+        try:
+            emit_handoff(state, state_dir)
+        except HandoffError as error:
+            raise CorrectorHandoffError(str(error)) from error
 
 
 def save_progress(state: WorkflowState, step: str) -> None:

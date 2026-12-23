@@ -643,11 +643,9 @@ def _dynamic_bbappend_dir(meta_layer: Path, recipe: str) -> Path | None:
     if not dynamic:
         return None
 
-    result = run_cmd_capture(['bitbake-getvar', 'FILE', '-r', recipe, '--value'])
-    lines = result.stdout.strip().splitlines() if result.returncode == 0 else []
-    if not lines:
+    recipe_file = _selected_recipe_file(recipe, os.environ.get('BBPATH', ''))
+    if not recipe_file:
         return None
-    recipe_file = Path(lines[-1].strip())
     origin = _layer_root(recipe_file)
     if not origin:
         return None

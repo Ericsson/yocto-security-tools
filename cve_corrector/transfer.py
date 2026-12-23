@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 import re
-import stat
 import subprocess
 import tempfile
 from dataclasses import asdict, dataclass
@@ -16,6 +15,8 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
 from shared import build_git_env
+from shared.atomic import atomic_write_text
+from shared.handoff import _suffix_related
 
 from .utils import run_cmd_capture
 
@@ -693,18 +694,8 @@ def _rollback(workspace: Path, head: str, created_paths: set[str]) -> None:
 
 def _write_manifest(path: Path, manifest: TransferManifest) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=".transfer-", suffix=".json")
-    try:
-        os.fchmod(descriptor, stat.S_IRUSR | stat.S_IWUSR)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            json.dump(manifest.to_dict(), output, sort_keys=True, indent=2)
-            output.write("\n")
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(name, path)
-    except BaseException:
-        Path(name).unlink(missing_ok=True)
-        raise
+    text = json.dumps(manifest.to_dict(), sort_keys=True, indent=2) + "\n"
+    atomic_write_text(path, text)
 
 
 def verified_transfer_paths(path: Path, current_head: str) -> tuple[str, ...] | None:
@@ -789,14 +780,3 @@ def _safe_path(path: str) -> str:
                                    for part in PurePosixPath(path).parts)):
         raise TransferError(TransferCode.SCOPE_VIOLATION, "unsafe repository path")
     return PurePosixPath(path).as_posix()
-
-
-def _suffix_related(source: str, target: str) -> bool:
-    source_parts = PurePosixPath(source).parts
-    target_parts = PurePosixPath(target).parts
-    common = 0
-    for left, right in zip(reversed(source_parts), reversed(target_parts), strict=False):
-        if left != right:
-            break
-        common += 1
-    return common >= min(2, len(source_parts), len(target_parts))

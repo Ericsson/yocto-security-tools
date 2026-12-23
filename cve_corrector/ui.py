@@ -4,73 +4,83 @@
 from pathlib import Path
 
 
+def _print_banner(title: str, workspace_path: Path, body: list[str]) -> None:
+    """Print the shared banner/workspace/footer frame around instruction body lines.
+
+    Args:
+        title: Banner headline (e.g. "CONFLICT DETECTED - Manual resolution required")
+        workspace_path: Path to devtool workspace source directory
+        body: Lines to print between the workspace line and the footer, in order
+    """
+    print("=" * 60)
+    print(title)
+    print("=" * 60)
+    print(f"\nSource directory: {workspace_path}")
+    for line in body:
+        print(line)
+    print("=" * 60 + "\n")
+
+
 def print_conflict_instructions(workspace_path: Path, recipe: str,
                                 series_state: dict | None = None) -> None:
     """Print instructions for resolving conflicts."""
-    print("=" * 60)
-    print("CONFLICT DETECTED - Manual resolution required")
-    print("=" * 60)
-    print(f"\nSource directory: {workspace_path}")
+    body = []
 
     if series_state:
         total = len(series_state.get('commits', []))
         applied = len(series_state.get('applied_commits', []))
         remaining = len(series_state.get('remaining_commits', []))
         failed = series_state.get('failed_at', 'unknown')[:8]
-        print(f"\nSeries progress: {applied}/{total} commits applied")
-        print(f"Failed at commit: {failed}")
-        print(f"Remaining commits: {remaining}")
-        print("\nNote: After resolving conflicts and running 'git cherry-pick --no-edit --continue',")
-        print("      git will automatically apply the remaining commits in the series.")
+        body.append(f"\nSeries progress: {applied}/{total} commits applied")
+        body.append(f"Failed at commit: {failed}")
+        body.append(f"Remaining commits: {remaining}")
+        body.append("\nNote: After resolving conflicts and running 'git cherry-pick --no-edit --continue',")
+        body.append("      git will automatically apply the remaining commits in the series.")
 
-    print("\nResolve conflicts manually using:")
-    print(f"  cd {workspace_path}")
-    print("  git status                    # View conflicted files")
-    print("  git diff                      # View conflicts")
-    print("  git mergetool                 # Use merge tool to resolve")
-    print("  git add <file>                # Mark as resolved")
-    print("  git cherry-pick --no-edit --continue    # Complete cherry-pick")
-    print(f"  devtool build {recipe}        # Test the build")
-    print("\nAfter resolving conflicts, resume with:")
-    print("  cve-corrector --continue")
-    print("=" * 60 + "\n")
+    body.append("\nResolve conflicts manually using:")
+    body.append(f"  cd {workspace_path}")
+    body.append("  git status                    # View conflicted files")
+    body.append("  git diff                      # View conflicts")
+    body.append("  git mergetool                 # Use merge tool to resolve")
+    body.append("  git add <file>                # Mark as resolved")
+    body.append("  git cherry-pick --no-edit --continue    # Complete cherry-pick")
+    body.append(f"  devtool build {recipe}        # Test the build")
+    body.append("\nAfter resolving conflicts, resume with:")
+    body.append("  cve-corrector --continue")
+    _print_banner("CONFLICT DETECTED - Manual resolution required", workspace_path, body)
 
 
 def print_edit_instructions(workspace_path: Path, recipe: str, commit_hash: str) -> None:
     """Print instructions for edit mode."""
-    print("=" * 60)
-    print("EDIT MODE - Patch applied successfully")
-    print("=" * 60)
-    print(f"\nSource directory: {workspace_path}")
-    print(f"\nPatch from commit {commit_hash[:8]} has been applied.")
-    print("\nYou can now edit the changes:")
-    print(f"  cd {workspace_path}")
-    print("  git log -1                    # View applied commit")
-    print("  git show                      # View changes")
-    print("  git add <file>                # Stage changes")
-    print("  git commit --amend            # Update commit")
-    print(f"  devtool build {recipe}        # Test the build")
-    print("\nAfter editing, continue with:")
-    print("  cve-corrector --continue")
-    print("=" * 60 + "\n")
+    body = [
+        f"\nPatch from commit {commit_hash[:8]} has been applied.",
+        "\nYou can now edit the changes:",
+        f"  cd {workspace_path}",
+        "  git log -1                    # View applied commit",
+        "  git show                      # View changes",
+        "  git add <file>                # Stage changes",
+        "  git commit --amend            # Update commit",
+        f"  devtool build {recipe}        # Test the build",
+        "\nAfter editing, continue with:",
+        "  cve-corrector --continue",
+    ]
+    _print_banner("EDIT MODE - Patch applied successfully", workspace_path, body)
 
 
 def print_build_failure_instructions(workspace_path: Path, recipe: str) -> None:
     """Print instructions for resolving build failures after patch application."""
-    print("=" * 60)
-    print("BUILD FAILED - Manual fix required")
-    print("=" * 60)
-    print(f"\nSource directory: {workspace_path}")
-    print(f"\nThe patch applied cleanly but the build failed for {recipe}.")
-    print("\nDebug and fix the build using:")
-    print(f"  cd {workspace_path}")
-    print(f"  devtool build {recipe}        # Reproduce the failure")
-    print("  # Fix the source code")
-    print("  git add <file>                # Stage your changes")
-    print("  git commit --amend            # Amend the patch commit")
-    print("\nAfter fixing the build, resume with:")
-    print("  cve-corrector --continue")
-    print("=" * 60 + "\n")
+    body = [
+        f"\nThe patch applied cleanly but the build failed for {recipe}.",
+        "\nDebug and fix the build using:",
+        f"  cd {workspace_path}",
+        f"  devtool build {recipe}        # Reproduce the failure",
+        "  # Fix the source code",
+        "  git add <file>                # Stage your changes",
+        "  git commit --amend            # Amend the patch commit",
+        "\nAfter fixing the build, resume with:",
+        "  cve-corrector --continue",
+    ]
+    _print_banner("BUILD FAILED - Manual fix required", workspace_path, body)
 
 
 def print_manual_instructions(workspace_path: Path, recipe: str,
@@ -85,22 +95,17 @@ def print_manual_instructions(workspace_path: Path, recipe: str,
             all be applied, from a pull request or from repeated
             ``--fix-url``
     """
-    print("=" * 60)
-    print("MANUAL MODE - Environment ready for manual patching")
-    print("=" * 60)
-    print(f"\nSource directory: {workspace_path}")
-    print("\nApply your patches manually:")
-    print(f"  cd {workspace_path}")
+    body = ["\nApply your patches manually:", f"  cd {workspace_path}"]
     if hashes:
-        print("\nUpstream fix commit(s):")
+        body.append("\nUpstream fix commit(s):")
         for h in hashes:
-            print(f"  git cherry-pick {h[:12]}")
+            body.append(f"  git cherry-pick {h[:12]}")
     if series:
-        print(f"\nDependent commit series available ({len(series)} series)")
-    print("\nUseful commands:")
-    print(f"  devtool build {recipe}        # Test the build")
-    print("  git log --oneline             # View commit history")
-    print("  git diff HEAD~1               # View last change")
-    print("\nWhen ready, continue with:")
-    print("  cve-corrector --continue")
-    print("=" * 60 + "\n")
+        body.append(f"\nDependent commit series available ({len(series)} series)")
+    body.append("\nUseful commands:")
+    body.append(f"  devtool build {recipe}        # Test the build")
+    body.append("  git log --oneline             # View commit history")
+    body.append("  git diff HEAD~1               # View last change")
+    body.append("\nWhen ready, continue with:")
+    body.append("  cve-corrector --continue")
+    _print_banner("MANUAL MODE - Environment ready for manual patching", workspace_path, body)

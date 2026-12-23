@@ -16,11 +16,7 @@ from cve_corrector.cherry_pick import (
     cherry_pick_to_devtool,
     find_least_conflict_commit,
 )
-from cve_corrector.git_ops import (
-    copy_missing_files_from_devtool,
-    detect_strip_level,
-    get_repo_subdir,
-)
+from cve_corrector.git_ops import copy_missing_files_from_devtool
 from cve_corrector.meta_layer import create_layer_commit
 from cve_corrector.ptest import compare_ptest_results
 from cve_corrector.recipe_ops import sort_cve_lines_in_recipe
@@ -155,50 +151,6 @@ class TestSortCveLinesInRecipe:
         bb.write_text(content)
         sort_cve_lines_in_recipe("CVE-2025-0001", tmp_path)
         assert bb.read_text() == content
-
-
-class TestGetRepoSubdir:
-    @patch("cve_corrector.git_ops.run_cmd_capture")
-    def test_no_subdir(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=0, stdout="meson.build\nsrc\n")
-        assert get_repo_subdir(Path("/ws")) is None
-
-    @patch("cve_corrector.git_ops.run_cmd_capture")
-    def test_with_subdir(self, mock_run):
-        mock_run.side_effect = [
-            MagicMock(returncode=0, stdout="expat\noe-local-files\n"),
-            MagicMock(returncode=0, stdout="CMakeLists.txt\nsrc\n"),
-        ]
-        assert get_repo_subdir(Path("/ws")) == "expat"
-
-    @patch("cve_corrector.git_ops.run_cmd_capture")
-    def test_python_project_not_monorepo(self, mock_run):
-        """Python project with ancillary launcher/ dir should not be detected as monorepo."""
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout="setup.cfg\nsetuptools\nlauncher\nlauncher.c\ndocs\n"
-        )
-        assert get_repo_subdir(Path("/ws")) is None
-
-    @patch("cve_corrector.git_ops.run_cmd_capture")
-    def test_git_error(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=1)
-        assert get_repo_subdir(Path("/ws")) is None
-
-
-class TestDetectStripLevel:
-    def test_normal(self, tmp_path):
-        p = tmp_path / "0001.patch"
-        p.write_text("diff --git a/src/file.c b/src/file.c\n+line\n")
-        assert detect_strip_level([p]) == 1
-
-    def test_monorepo(self, tmp_path):
-        p = tmp_path / "0001.patch"
-        p.write_text("diff --git a/subprojects/gst/file.c b/subprojects/gst/file.c\n")
-        assert detect_strip_level([p]) == 3
-
-    def test_empty(self):
-        assert detect_strip_level([]) == 1
 
 
 class TestMakeShouldRun:

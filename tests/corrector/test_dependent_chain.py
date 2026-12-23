@@ -48,7 +48,7 @@ class TestApplySeriesRequireAll:
         self._fake_git(monkeypatch, tmp_path, CHAIN[0])
         series = [{'pull_url': '', 'commits': CHAIN}]
 
-        success, last, best = apply_series(tmp_path, series, require_all=True)
+        success, last, best = apply_series(tmp_path, series)
 
         assert success is False
         assert last is None
@@ -78,7 +78,7 @@ class TestApplySeriesRequireAll:
         self._fake_git(monkeypatch, tmp_path, CHAIN[1])
         series = [{'pull_url': '', 'commits': CHAIN}]
 
-        _, _, best = apply_series(tmp_path, series, require_all=True)
+        _, _, best = apply_series(tmp_path, series)
 
         assert best['applied_commits'] == [CHAIN[0]]
         assert best['failed_at'] == CHAIN[1]

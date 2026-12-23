@@ -9,6 +9,8 @@ from shared import TEXT_ENCODING, TEXT_ERRORS
 from shared.git_runner import (  # noqa: F401  (re-exported for callers/tests)
     _get_submodule_paths,
     copy_missing_files_from_devtool,
+    has_in_progress_operation,
+    is_merge_commit,
 )
 
 from .utils import logger, run_cmd, run_cmd_capture
@@ -294,25 +296,6 @@ def merge_mainline_guidance(workspace_path: Path, commit_hash: str) -> str:
     return "\n".join(lines)
 
 
-def is_merge_commit(workspace_path: Path, commit_hash: str) -> bool:
-    """Check whether a commit has more than one parent.
-
-    Args:
-        workspace_path: Path to the git repository.
-        commit_hash: Commit to inspect.
-
-    Returns:
-        True if the commit is a merge, False otherwise (including on error).
-    """
-    result = run_cmd_capture(
-        ['git', 'rev-list', '--parents', '-n', '1', commit_hash],
-        cwd=workspace_path)
-    if result.returncode != 0:
-        return False
-    # "<commit> <parent1> [<parent2> ...]" — 3+ fields means a merge.
-    return len(result.stdout.split()) > 2
-
-
 def cherry_pick_command(workspace_path: Path, commit_hash: str,
                         mainline_parent: int | None = None) -> list[str]:
     """Build the ``git cherry-pick`` command for a commit.
@@ -358,8 +341,7 @@ def has_conflict_state(workspace_path: Path) -> bool:
         True if CHERRY_PICK_HEAD/MERGE_HEAD exists or the index has unmerged
         entries.
     """
-    git_dir = workspace_path / '.git'
-    if (git_dir / 'CHERRY_PICK_HEAD').exists() or (git_dir / 'MERGE_HEAD').exists():
+    if has_in_progress_operation(workspace_path):
         return True
     result = run_cmd_capture(['git', 'ls-files', '-u'], cwd=workspace_path)
     return result.returncode == 0 and bool(result.stdout.strip())
@@ -598,52 +580,4 @@ def reset_submodules(workspace_path: Path) -> None:
         ['git', 'clean', '-ffdx', '-e', 'oe-local-files'], cwd=workspace_path)
 
 
-def get_repo_subdir(workspace_path: Path) -> str | None:
-    """Return the source subdirectory name if repo is a monorepo, else None.
 
-    Checks the git tree (not the working directory) to avoid being misled
-    by untracked files copied from other branches.
-    """
-    result = run_cmd_capture(
-        ['git', 'ls-tree', '--name-only', 'HEAD'], cwd=workspace_path)
-    if result.returncode != 0:
-        return None
-    top_entries = result.stdout.strip().splitlines()
-    # If the root has any build system marker, it's not a monorepo
-    build_files = {'CMakeLists.txt', 'configure.ac', 'configure', 'meson.build',
-                   'setup.py', 'setup.cfg', 'pyproject.toml', 'Makefile.am',
-                   'Makefile', 'Cargo.toml', 'go.mod'}
-    if build_files & set(top_entries):
-        return None
-    for entry in sorted(top_entries):
-        if entry.startswith('oe-') or entry.startswith('.'):
-            continue
-        sub_result = run_cmd_capture(
-            ['git', 'ls-tree', '--name-only', f'HEAD:{entry}'], cwd=workspace_path)
-        if sub_result.returncode != 0:
-            continue
-        sub_entries = set(sub_result.stdout.strip().splitlines())
-        if build_files & sub_entries:
-            return entry
-    return None
-
-
-def detect_strip_level(patches: list[Path]) -> int:
-    """Detect the correct git-am -p level from patch diff headers.
-
-    Handles monorepo layouts (e.g. GStreamer) where upstream commits use
-    paths like ``subprojects/gst-plugins-good/gst/file.c`` but the
-    devtool workspace has ``gst/file.c`` at the root.
-    """
-    import re
-    pattern = re.compile(r'^diff --git a/(.+?) b/')
-    for patch in patches:
-        for line in patch.read_text().splitlines():
-            m = pattern.match(line)
-            if not m:
-                continue
-            parts = Path(m.group(1)).parts
-            if len(parts) > 2 and parts[0] == 'subprojects':
-                return 3  # strip a/subprojects/<name>/
-            return 1
-    return 1
