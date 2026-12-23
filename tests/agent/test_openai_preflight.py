@@ -133,17 +133,24 @@ def test_nul_delimited_status_preserves_unusual_valid_filenames(tmp_path):
 
 def test_workspace_change_during_capture_has_stable_code(tmp_path):
     repo = _repo(tmp_path / "race")
+    original_capture = RepositoryPreflight._capture
+    calls: list[object] = []
 
-    def mutate():
-        (repo / "allowed.c").write_text("raced\n", encoding="utf-8")
+    def fake_capture(self, executor, git_dir):
+        result = original_capture(self, executor, git_dir)
+        calls.append(result)
+        if len(calls) == 1:
+            (repo / "allowed.c").write_text("raced\n", encoding="utf-8")
+        return result
 
-    result = _preflight(repo, between_captures=mutate)
+    with patch.object(RepositoryPreflight, "_capture", fake_capture):
+        result = _preflight(repo)
 
     assert not result.ok
     assert result.error_code is PreflightErrorCode.WORKSPACE_CHANGED_DURING_CAPTURE
 
 
-def test_dirty_out_of_scope_policy_uses_complete_set_with_bounded_sample(tmp_path):
+def test_out_of_scope_dirty_state_is_reported_but_does_not_fail_preflight(tmp_path):
     repo = _repo(tmp_path / "dirty")
     for index in range(60):
         path = repo / f"generated-{index}.c"
@@ -153,27 +160,10 @@ def test_dirty_out_of_scope_policy_uses_complete_set_with_bounded_sample(tmp_pat
     for index in range(60):
         (repo / f"generated-{index}.c").write_text("dirty\n", encoding="utf-8")
 
-    result = _preflight(repo, reject_out_of_scope=True)
-
-    assert result.error_code is PreflightErrorCode.DIRTY_OUT_OF_SCOPE
-    assert result.out_of_scope_count == 60
-    assert len(result.sample_paths) == 32
-    assert result.sample_truncated
-
-
-def test_generated_classification_excludes_known_corrector_outputs(tmp_path):
-    repo = _repo(tmp_path / "generated-known")
-    (repo / "generated.c").write_text("base\n", encoding="utf-8")
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-qm", "generated")
-    (repo / "generated.c").write_text("dirty\n", encoding="utf-8")
-
-    result = _preflight(
-        repo, generated_files=("generated.c",), reject_out_of_scope=True)
+    result = _preflight(repo)
 
     assert result.ok
-    assert result.generated_path_count == 1
-    assert result.out_of_scope_count == 0
+    assert result.out_of_scope_count == 60
 
 
 def test_symlink_status_does_not_follow_target_outside_repository(tmp_path):
@@ -236,7 +226,8 @@ def test_injected_git_status_failures_have_specific_codes(tmp_path, fault, code)
                 return GitCommandResult(0, "", "", True, False)
             return super().run(operation, argv, output_limit)
 
-    result = _preflight(repo, executor_factory=FaultExecutor)
+    with patch("cve_agent.openai_preflight.GitCommandExecutor", FaultExecutor):
+        result = _preflight(repo)
 
     assert result.error_code is code
     assert len(str(result.to_dict())) < 16_000
@@ -248,7 +239,8 @@ def test_executor_initialization_failure_is_not_generic(tmp_path):
     def fail_factory(*args, **kwargs):
         raise RuntimeError("injected executor failure with hostile details")
 
-    result = _preflight(repo, executor_factory=fail_factory)
+    with patch("cve_agent.openai_preflight.GitCommandExecutor", fail_factory):
+        result = _preflight(repo)
 
     assert result.error_code is PreflightErrorCode.BASELINE_CAPTURE_FAILED
     assert "hostile details" not in str(result.to_dict())

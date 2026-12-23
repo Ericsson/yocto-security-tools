@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -39,6 +39,8 @@ class PreflightErrorCode(StrEnum):
     UNSUPPORTED_GIT_OPERATION_STATE = "INIT_UNSUPPORTED_GIT_OPERATION_STATE"
     INVALID_ALLOWED_SCOPE = "INIT_INVALID_ALLOWED_SCOPE"
     EMPTY_ALLOWED_SCOPE = "INIT_EMPTY_ALLOWED_SCOPE"
+    # Not currently raised: no caller rejects out-of-scope dirty state at
+    # preflight time. Kept for PreflightResult.to_dict() schema stability.
     DIRTY_OUT_OF_SCOPE = "INIT_DIRTY_OUT_OF_SCOPE"
     BASELINE_CAPTURE_FAILED = "INIT_BASELINE_CAPTURE_FAILED"
     BASELINE_CAPTURE_LIMIT = "INIT_BASELINE_CAPTURE_LIMIT"
@@ -131,21 +133,10 @@ class RepositoryPreflight:
         workspace: Path,
         allowed_files: Iterable[str],
         deadline: SessionDeadline,
-        *,
-        generated_files: Iterable[str] = (),
-        reject_out_of_scope: bool = False,
-        executor_factory: Callable[
-            [Path, SessionDeadline, GitToolLimits], GitCommandExecutor
-        ] = GitCommandExecutor,
-        between_captures: Callable[[], None] | None = None,
     ) -> None:
         self.workspace_input = workspace
         self.allowed_input = tuple(allowed_files)
-        self.generated_input = tuple(generated_files)
-        self.reject_out_of_scope = reject_out_of_scope
         self.deadline = deadline
-        self.executor_factory = executor_factory
-        self.between_captures = between_captures
 
     def run(self) -> PreflightResult:
         try:
@@ -167,9 +158,6 @@ class RepositoryPreflight:
         try:
             policy = FileToolPathPolicy(workspace, self.allowed_input)
             allowed = tuple(sorted(policy.allowed_files))
-            generated = tuple(sorted(
-                FileToolPathPolicy(workspace, self.generated_input).allowed_files
-                if self.generated_input else ()))
         except (ToolPolicyError, ToolValidationError):
             return self._failure(
                 PreflightPhase.ALLOWED_SCOPE,
@@ -184,7 +172,7 @@ class RepositoryPreflight:
             )
         allowed_digest = _path_digest(allowed)
         try:
-            executor = self.executor_factory(workspace, self.deadline, GitToolLimits())
+            executor = GitCommandExecutor(workspace, self.deadline, GitToolLimits())
             git_dir_result = executor.run(
                 "git_directory", ["rev-parse", "--absolute-git-dir"])
             _require_complete(git_dir_result, "repository")
@@ -193,8 +181,6 @@ class RepositoryPreflight:
                 raise OSError
             executor.git_directory = git_dir
             first = self._capture(executor, git_dir)
-            if self.between_captures is not None:
-                self.between_captures()
             second = self._capture(executor, git_dir)
         except _CaptureLimit:
             return self._failure(
@@ -242,18 +228,7 @@ class RepositoryPreflight:
             set(first.status[name])
             for name in ("staged", "modified", "deleted", "unmerged")
         ))
-        out_of_scope = sorted(tracked - set(allowed) - set(generated))
-        if self.reject_out_of_scope and out_of_scope:
-            return self._failure(
-                PreflightPhase.BASELINE_CAPTURE,
-                PreflightErrorCode.DIRTY_OUT_OF_SCOPE,
-                workspace=workspace,
-                allowed=allowed,
-                allowed_digest=allowed_digest,
-                capture=first,
-                out_of_scope=out_of_scope,
-                generated_count=len(generated),
-            )
+        out_of_scope = sorted(tracked - set(allowed))
         counts = {name: len(paths) for name, paths in first.status.items()}
         all_paths = sorted(set().union(*(set(paths) for paths in first.status.values())))
         return PreflightResult(
@@ -272,7 +247,7 @@ class RepositoryPreflight:
             allowed_path_count=len(allowed),
             allowed_scope_sha256=allowed_digest,
             out_of_scope_count=len(out_of_scope),
-            generated_path_count=len(generated),
+            generated_path_count=0,
             state_fingerprint=first.fingerprint,
             resource_bytes=first.resource_bytes,
         )
@@ -326,10 +301,7 @@ class RepositoryPreflight:
         allowed: tuple[str, ...] = (),
         allowed_digest: str | None = None,
         capture: _Capture | None = None,
-        out_of_scope: list[str] | None = None,
-        generated_count: int = 0,
     ) -> PreflightResult:
-        paths = out_of_scope or []
         counts = (
             {name: len(values) for name, values in capture.status.items()}
             if capture else {})
@@ -344,12 +316,12 @@ class RepositoryPreflight:
             detached=capture is not None and capture.branch is None,
             operations=capture.operations if capture else {},
             status_counts=counts,
-            sample_paths=tuple(paths[:MAX_DIAGNOSTIC_PATHS]),
-            sample_truncated=len(paths) > MAX_DIAGNOSTIC_PATHS,
+            sample_paths=(),
+            sample_truncated=False,
             allowed_path_count=len(allowed),
             allowed_scope_sha256=allowed_digest,
-            out_of_scope_count=len(paths),
-            generated_path_count=generated_count,
+            out_of_scope_count=0,
+            generated_path_count=0,
             state_fingerprint=capture.fingerprint if capture else None,
             resource_bytes=capture.resource_bytes if capture else 0,
         )

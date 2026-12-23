@@ -32,6 +32,9 @@ from .openai_client import (
     OpenAIResponseSizeError,
     OpenAIResponseTruncatedError,
     OpenAIRetryableServerError,
+    _preflight_json_depth,
+    _reject_json_constant,
+    _validate_json_tree,
 )
 from .openai_console import format_console_line
 from .openai_deadline import SessionDeadline
@@ -1213,69 +1216,24 @@ def _decode_tool_arguments(value: str) -> dict[str, object]:
         raise ValueError("tool arguments are not valid UTF-8") from None
     if len(encoded) > MAX_TOOL_ARGUMENT_BYTES:
         raise ValueError("tool arguments exceed the session byte limit")
-    _preflight_json_depth(value)
+    _preflight_json_depth(
+        value, MAX_TOOL_ARGUMENT_DEPTH, ValueError,
+        "tool arguments exceed the nesting limit")
     try:
-        decoded = json.loads(value, parse_constant=_reject_constant)
+        decoded = json.loads(value, parse_constant=_reject_json_constant)
     except (json.JSONDecodeError, RecursionError, ValueError):
         raise ValueError("tool arguments are not valid strict JSON") from None
     if not isinstance(decoded, dict):
         raise ValueError("tool arguments must decode to an object")
-    _validate_argument_tree(decoded)
+    _validate_json_tree(
+        decoded, MAX_TOOL_ARGUMENT_DEPTH, MAX_TOOL_ARGUMENT_NODES, ValueError,
+        node_limit_message="tool arguments exceed the node limit",
+        depth_limit_message="tool arguments exceed the nesting limit",
+        non_finite_message="tool arguments contain a non-finite number",
+        bad_keys_message="tool argument object keys must be strings",
+        unsupported_type_message="tool arguments contain an unsupported JSON type",
+    )
     return decoded
-
-
-def _preflight_json_depth(value: str) -> None:
-    depth = 0
-    in_string = False
-    escaped = False
-    for character in value:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif character == "\\":
-                escaped = True
-            elif character == '"':
-                in_string = False
-            continue
-        if character == '"':
-            in_string = True
-        elif character in "[{":
-            depth += 1
-            if depth > MAX_TOOL_ARGUMENT_DEPTH:
-                raise ValueError("tool arguments exceed the nesting limit")
-        elif character in "]}":
-            depth -= 1
-
-
-def _validate_argument_tree(value: object) -> None:
-    stack = [(value, 1)]
-    nodes = 0
-    while stack:
-        current, depth = stack.pop()
-        nodes += 1
-        if nodes > MAX_TOOL_ARGUMENT_NODES:
-            raise ValueError("tool arguments exceed the node limit")
-        if depth > MAX_TOOL_ARGUMENT_DEPTH:
-            raise ValueError("tool arguments exceed the nesting limit")
-        if current is None or isinstance(current, (str, bool, int)):
-            continue
-        if isinstance(current, float):
-            if not math.isfinite(current):
-                raise ValueError("tool arguments contain a non-finite number")
-            continue
-        if isinstance(current, list):
-            stack.extend((item, depth + 1) for item in current)
-            continue
-        if isinstance(current, dict):
-            if any(not isinstance(key, str) for key in current):
-                raise ValueError("tool argument object keys must be strings")
-            stack.extend((item, depth + 1) for item in current.values())
-            continue
-        raise ValueError("tool arguments contain an unsupported JSON type")
-
-
-def _reject_constant(value: str) -> object:
-    raise ValueError(f"non-standard JSON constant: {value}")
 
 
 def _synthetic_error(
