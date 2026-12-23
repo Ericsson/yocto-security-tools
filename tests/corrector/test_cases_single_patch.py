@@ -4,7 +4,8 @@
 
 Shell test mapping:
   Test 2  -> test_clean_cherry_pick (CVE-2025-5915 / libarchive)
-  Test 5  -> test_single_patch_with_ptest (CVE-2023-42363 / busybox)
+  Test 5  -> covered by test_clean_cherry_pick (identical assertions, no
+             distinct behavior of its own; see audit notes)
   Test 12 -> test_skip_build_ptest_baseline (CVE-2024-44331 / gstreamer1.0-rtsp-server)
   Test 16 -> test_ignored_untracked_files (CVE-2025-46802 / screen)
 """
@@ -67,40 +68,6 @@ class TestCleanCherryPick:
         assert_no_patches_removed(before, after)
         assert_patch_correctness(meta, cve_id, expected_files={'src/archive.c'})
         assert len(build_called) > 0  # build was invoked
-
-
-class TestSinglePatchWithPtest:
-    """Test 5: Single patch with ptest verification."""
-
-    def test_single_patch_with_ptest(self, make_upstream_repo, make_workspace,
-                                     make_meta_layer, mock_bitbake_env):
-        bare, hashes = make_upstream_repo(
-            files={'src/shell.c': 'void exec() { /* bug */ }\n'},
-            version_tag='v1.36.1',
-            fix_commits=[{'files': {'src/shell.c': 'void exec() { /* safe */ }\n'},
-                          'message': 'Fix use-after-free'}])
-
-        ws = make_workspace(bare, 'busybox', 'v1.36.1')
-        meta = make_meta_layer('busybox', '1.36.1',
-                               existing_patches={'init.patch': 'p\n'},
-                               src_uri_entries=['file://init.patch'])
-
-        before = get_src_uri_patches(meta, 'busybox')
-        mock_bitbake_env(ws, meta, 'busybox', '1.36.1')
-
-        cve_id, cve_data = _make_cve_data('busybox', hashes)
-        config = WorkflowConfig(
-            mirror_path=None, mirror_dir=None, meta_layer=meta,
-            skip_build=False, clean=False, skip_ptest=False,
-            edit_mode=False, skip_cve_applicability=True)
-
-        exit_code = _run_workflow(cve_data, cve_id, config)
-
-        assert exit_code == 0
-        assert_patch_naming(meta, cve_id, expect_series=False)
-        after = get_src_uri_patches(meta, 'busybox')
-        assert_no_patches_removed(before, after)
-        assert_patch_correctness(meta, cve_id, expected_files={'src/shell.c'})
 
 
 class TestSkipBuildPtestBaseline:
