@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .result import SecurityStatus
+from cve_agent.result import SecurityStatus
 
 CAPABILITY_SCHEMA_VERSION = 1
 SECURITY_ACCEPTED = frozenset({

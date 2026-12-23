@@ -8,7 +8,7 @@ import math
 import os
 import re
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import SplitResult, urlsplit, urlunsplit
@@ -17,6 +17,7 @@ import requests
 
 from .backend import BackendConfigurationError
 from .openai_backend import OpenAIConfig
+from .openai_client import HTTPResponse, _exponential_backoff_delay, _header, _reject_json_constant
 from .openai_deadline import RuntimeTimeoutError, SessionDeadline
 from .openai_host_tools import ApprovalGate
 from .openai_profile import (
@@ -26,6 +27,7 @@ from .openai_profile import (
     OpenAIProfileError,
     normalize_ollama_model,
 )
+from .openai_redaction import bounded_reason
 from .openai_tools import ToolApprovalError
 
 MAX_OLLAMA_RESPONSE_BYTES = 1024 * 1024
@@ -116,16 +118,6 @@ class OllamaConfig:
             keep_alive=profile.keep_alive,
             verify_context=profile.verify_context,
         )
-
-
-class HTTPResponse(Protocol):
-    status_code: int
-    headers: Mapping[str, str]
-
-    def iter_content(self, chunk_size: int,
-                     decode_unicode: bool = False) -> Iterable[bytes]: ...
-
-    def close(self) -> None: ...
 
 
 class HTTPTransport(Protocol):
@@ -236,7 +228,7 @@ class OllamaPreparationClient:
         except (OllamaPreparationError, RuntimeTimeoutError, ToolApprovalError) as exc:
             self._emit("ollama_preparation_failure", {
                 "error_type": type(exc).__name__,
-                "reason": _bounded_reason(str(exc)),
+                "reason": bounded_reason(str(exc)),
             })
             if isinstance(exc, OllamaPreparationError):
                 raise
@@ -492,8 +484,8 @@ class OllamaPreparationClient:
 
 def _retry_delay(attempt: int) -> float:
     """Return a bounded exponential backoff delay for retry *attempt* (1-based)."""
-    delay = OLLAMA_RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1))
-    return min(delay, OLLAMA_RETRY_MAX_DELAY_SECONDS)
+    return _exponential_backoff_delay(
+        attempt, OLLAMA_RETRY_BASE_DELAY_SECONDS, 2, OLLAMA_RETRY_MAX_DELAY_SECONDS)
 
 
 def _resolve_api_root(explicit: str | None, openai_url: str) -> str:
@@ -565,7 +557,11 @@ def _validate_keep_alive(value: object) -> None:
 def _decode_json_object(raw: bytes) -> dict[str, object]:
     try:
         text = raw.decode("utf-8", errors="strict")
-        decoded = json.loads(text, parse_constant=lambda value: _reject_constant(value))
+        decoded = json.loads(
+            text,
+            parse_constant=lambda value: _reject_json_constant(
+                value, f"invalid JSON constant: {value}"),
+        )
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
         raise OllamaPreparationError("Ollama response is not valid bounded JSON") from None
     _validate_json_tree(decoded)
@@ -590,18 +586,3 @@ def _validate_json_tree(value: object) -> None:
             raise OllamaPreparationError("Ollama response contains a non-finite number")
         elif current is not None and not isinstance(current, (str, int, float, bool)):
             raise OllamaPreparationError("Ollama response contains an unsupported value")
-
-
-def _reject_constant(value: str) -> object:
-    raise ValueError(f"invalid JSON constant: {value}")
-
-
-def _header(headers: Mapping[str, str], expected: str) -> str | None:
-    for name, value in headers.items():
-        if isinstance(name, str) and name.casefold() == expected.casefold():
-            return value
-    return None
-
-
-def _bounded_reason(reason: str) -> str:
-    return " ".join(reason.split())[:512]

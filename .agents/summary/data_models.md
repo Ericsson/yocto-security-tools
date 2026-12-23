@@ -26,6 +26,11 @@ classDiagram
         +bool bbappend
         +Optional~str~ version
         +bool sign_off
+        +Optional~str~ bbappend_dir
+        +Optional~int~ mainline_parent
+        +list~str~ known_generated_paths
+        +Optional~str~ transfer_source_prefix
+        +dict~str,str~ transfer_path_map
         +to_dict() dict
         +from_dict(data) WorkflowState
     }
@@ -54,10 +59,15 @@ classDiagram
         +bool interactive
         +bool bbappend
         +bool skip_cve_applicability
-        +Optional~str~ fix_url
+        +list~str~ fix_urls
         +Optional~str~ recipe
         +str backend
+        +Optional~str~ backend_profile
+        +list~str~ skip_sources
         +bool sign_off
+        +bool no_knowledge
+        +Optional~int~ mainline_parent
+        +SecurityStatus security_gate
     }
 ```
 
@@ -73,6 +83,12 @@ classDiagram
         +int retries
         +float duration
         +str resolution_summary
+        +Optional~float~ total_credits
+        +Optional~str~ credits_unit
+        +Optional~ResultOutcome~ outcome
+        +Optional~FailureClass~ failure_class
+        +Optional~str~ failure_code
+        +Optional~Path~ artifact_dir
     }
     class ResultStatus {
         <<enumeration>>
@@ -115,8 +131,28 @@ classDiagram
         +float duration
         +Optional~Path~ transcript_path
         +str failure_reason
+        +Optional~float~ credits
+        +Optional~str~ credits_unit
+        +Optional~ResultOutcome~ outcome
     }
 ```
+
+### ResultOutcome (cve_agent/result.py)
+
+Frozen, versioned (`RESULT_SCHEMA_VERSION = 2`) outcome with three independent
+host-owned dimensions. `CveResult.status` (`ResultStatus`) is kept as
+`legacy_status` for older readers. See `docs/result-schema.md`.
+
+| Field | Values |
+|-------|--------|
+| `workflow_status` | `completed`, `skipped`, `escalated`, `failed` |
+| `build_status` | `passed`, `failed`, `not_run`, `stale` |
+| `security_status` | `verified`, `equivalent`, `plausible_needs_review`, `divergent`, `rejected`, `not_evaluated` |
+| `failure_class` | `host_initialization`, `corrector_handoff`, `patch_transfer`, `provider_protocol`, `provider_timeout`, `model_no_progress`, `model_budget`, `build`, `semantic_validation`, `policy_rejection`, `operator_denial`, `unknown` |
+| `failure_code`, `legacy_status` | bounded strings, optional |
+
+Unknown schema versions and enum values fail closed. Build success alone
+leaves `security_status = not_evaluated`.
 
 ### OpenAIConfig (cve_agent/openai_backend.py)
 
@@ -136,6 +172,11 @@ class OpenAIConfig {
         +int request_timeout
         +bool allow_remote_endpoint
         +bool allow_insecure_remote_http
+        +int max_consecutive_no_progress
+        +int max_saturation_grace_turns
+        +Optional~float~ temperature
+        +Optional~float~ top_p
+        +Optional~str~ reasoning_effort
         +chat_completions_url str
         +is_loopback bool
     }
@@ -155,8 +196,8 @@ classDiagram
         +dict payload
         +bool mutated
         +bool terminal
-        +Optional~str~ error_kind
         +ToolAudit audit
+        +Optional~str~ error_kind
     }
     class ToolAudit {
         +str tool
@@ -239,18 +280,22 @@ classDiagram
 ```mermaid
 classDiagram
     class WorkflowConfig {
-        +str cve_id
-        +Path cve_info_path
-        +Optional~str~ recipe
+        +Optional~Path~ mirror_path
         +Optional~Path~ mirror_dir
         +Optional~Path~ meta_layer
         +bool skip_build
+        +bool clean
         +bool skip_ptest
-        +bool skip_confirm
+        +bool edit_mode
+        +bool manual_mode
         +bool bbappend
+        +Optional~Path~ bbappend_dir
         +bool skip_cve_applicability
-        +Optional~str~ fix_url
+        +bool skip_confirm
+        +bool require_all_commits
         +bool sign_off
+        +Optional~str~ premirror
+        +Optional~int~ mainline_parent
     }
 ```
 
@@ -300,17 +345,20 @@ classDiagram
     WorkflowError <|-- PatchError
     WorkflowError <|-- MetadataError
     WorkflowError <|-- GitError
+    GitError <|-- CorrectorHandoffError
     WorkflowError <|-- DevtoolError
     WorkflowError <|-- PtestPreexistingError
     WorkflowError <|-- BuildPreexistingError
     WorkflowError <|-- AlreadyAppliedError
     WorkflowError <|-- NotApplicableError
+    WorkflowError <|-- IgnoredByStatusError
+    WorkflowError <|-- PrepBaseMismatchError
     class WorkflowError {
         +int exit_code
     }
 ```
 
-Each exception maps to a specific exit code. The corrector's `__main__.py` catches `WorkflowError` and returns `e.exit_code`.
+Each exception maps to a specific exit code (`CorrectorHandoffError` reuses `EXIT_GIT_ERROR`; `IgnoredByStatusError` is 16; `PrepBaseMismatchError` is 17). The corrector's `__main__.py` catches `WorkflowError` and returns `e.exit_code`.
 
 ## JSON Schemas
 
@@ -373,8 +421,9 @@ classDiagram
 ### Native agent loop models (cve_agent/openai_loop.py)
 
 `AgentLoopLimits` independently caps model turns, total calls, calls per
-assistant response (16 by default), and consecutive nonprogress responses
-(three by default). `JSONLTranscript` is a mandatory mode-`0600` audit stream;
+assistant response (16 by default), consecutive nonprogress responses
+(three by default), saturation grace turns (three by default), and how many
+recent read-only results stay expanded in the conversation. `JSONLTranscript` is a mandatory mode-`0600` audit stream;
 `TranscriptError` fails the session closed. The loop continues to return the
 existing `SessionResult`, setting `resolved` only from the trusted runtime's
 accepted terminal state and always returning the transcript path when it was
@@ -431,8 +480,10 @@ orchestrator-compatible forms are:
   "nvd_url": "string (git URL)",
   "nvd_branch": "string",
   "oe_branches": ["string"],
+  "lts_collab_url": "string (git URL)",
   "osv_api": "string (base URL)",
-  "ubuntu_api": "string (base URL)",
+  "uct_url": "string (git URL)",
+  "uct_branch": "string",
   "snapshot_api": "string (base URL)"
 }
 ```

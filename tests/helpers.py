@@ -15,11 +15,17 @@ from pathlib import Path
 # Git helpers
 # ---------------------------------------------------------------------------
 
+# Committer/author identity shared by every git invocation these tests make,
+# so commits don't depend on (or pollute) the real user's git config.
+_GIT_TEST_IDENTITY = {
+    'GIT_AUTHOR_NAME': 'Test', 'GIT_AUTHOR_EMAIL': 'test@test.com',
+    'GIT_COMMITTER_NAME': 'Test', 'GIT_COMMITTER_EMAIL': 'test@test.com',
+}
+
+
 def git(cwd, *args, check=True):
     """Run a git command and return CompletedProcess."""
-    env = {**os.environ, 'GIT_AUTHOR_NAME': 'Test', 'GIT_AUTHOR_EMAIL': 'test@test.com',
-           'GIT_COMMITTER_NAME': 'Test', 'GIT_COMMITTER_EMAIL': 'test@test.com',
-           'GIT_TERMINAL_PROMPT': '0'}
+    env = {**os.environ, **_GIT_TEST_IDENTITY, 'GIT_TERMINAL_PROMPT': '0'}
     return subprocess.run(['git'] + list(args), cwd=cwd, capture_output=True,
                           text=True, check=check, env=env)
 
@@ -36,8 +42,7 @@ def git_hash(cwd, ref='HEAD'):
 def devtool_finish_sim(workspace_path: Path, meta_layer: Path, recipe: str) -> int:
     """Simulate devtool finish: extract patches from workspace to meta-layer."""
     with tempfile.TemporaryDirectory() as patch_dir:
-        env = {**os.environ, 'GIT_AUTHOR_NAME': 'Test', 'GIT_AUTHOR_EMAIL': 'test@test.com',
-               'GIT_COMMITTER_NAME': 'Test', 'GIT_COMMITTER_EMAIL': 'test@test.com'}
+        env = {**os.environ, **_GIT_TEST_IDENTITY}
         result = subprocess.run(
             ['git', 'format-patch', 'devtool-base..devtool', '-o', patch_dir],
             cwd=workspace_path, capture_output=True, text=True, check=False, env=env)

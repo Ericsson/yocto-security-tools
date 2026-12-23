@@ -5,10 +5,30 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import MagicMock
 
 from cve_metadata_extractor.cvelistv5 import extract_from_cvelistv5
 from cve_metadata_extractor.debian import extract_from_debian_tracker
+from cve_metadata_extractor.osv import OSVSource
 from cve_metadata_extractor.sources import SOURCE_REGISTRY
+from cve_metadata_extractor.uct import UctSource
+
+
+class TestOptionalSourceEnableFlag(unittest.TestCase):
+    '''Each optional source is enabled by default and disabled by its own flag.'''
+
+    def test_is_enabled_default_and_disabled_with_flag(self):
+        cases = [
+            (OSVSource, 'no_osv'),
+            (UctSource, 'no_uct'),
+        ]
+        for source_cls, flag in cases:
+            with self.subTest(source=source_cls.__name__):
+                args = MagicMock()
+                setattr(args, flag, False)
+                self.assertTrue(source_cls().is_enabled(args))
+                setattr(args, flag, True)
+                self.assertFalse(source_cls().is_enabled(args))
 
 
 class TestSourceRegistry(unittest.TestCase):
@@ -20,9 +40,8 @@ class TestSourceRegistry(unittest.TestCase):
         import cve_metadata_extractor.cvelistv5  # noqa: F401
         import cve_metadata_extractor.debian  # noqa: F401
         import cve_metadata_extractor.osv  # noqa: F401
-        import cve_metadata_extractor.ubuntu  # noqa: F401
         import cve_metadata_extractor.uct  # noqa: F401
-        expected = {'cvelistv5', 'nvd', 'debian', 'osv', 'ubuntu', 'uct'}
+        expected = {'cvelistv5', 'nvd', 'debian', 'osv', 'uct'}
         self.assertTrue(expected <= {s.name for s in SOURCE_REGISTRY})
 
 

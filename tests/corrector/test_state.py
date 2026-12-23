@@ -3,7 +3,7 @@
 """Tests for cve_corrector.state — WorkflowState serialization."""
 from pathlib import Path
 
-from cve_corrector.state import EXIT_NOT_APPLICABLE, WorkflowState
+from cve_corrector.state import WorkflowState
 
 
 def _make_state(**overrides):
@@ -70,7 +70,3 @@ def test_from_dict_path_types():
     restored = WorkflowState.from_dict(state.to_dict())
     assert isinstance(restored.workspace_path, Path)
     assert isinstance(restored.meta_layer, Path)
-
-
-def test_exit_not_applicable_constant():
-    assert EXIT_NOT_APPLICABLE == 12

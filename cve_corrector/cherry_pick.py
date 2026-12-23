@@ -194,8 +194,7 @@ def cherry_pick_to_devtool(state: WorkflowState) -> None:
 
 
 def apply_series(workspace_path: Path,
-                 series: list[dict],
-                 require_all: bool = False) -> tuple[bool, str | None, dict | None]:
+                 series: list[dict]) -> tuple[bool, str | None, dict | None]:
     """Apply a commit series using batch cherry-pick.
 
     A series is an ordered set of commits that must all be applied — either
@@ -205,8 +204,6 @@ def apply_series(workspace_path: Path,
     Args:
         workspace_path: Path to the git repository.
         series: Series dicts with ``commits`` (and optional ``pull_url``).
-        require_all: Retained for CLI compatibility. Every declared series is
-            an ordered fix unit and reports conflict state even at commit one.
 
     Returns:
         Tuple of (success, last_commit_hash, best_partial_series)

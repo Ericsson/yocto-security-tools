@@ -9,6 +9,8 @@ import re
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 
+from .openai_deadline import validate_bounded_ints
+
 PROVIDER_CAPABILITY_SCHEMA_VERSION = 1
 MAX_PROVIDER_PATH_BYTES = 128
 MAX_PROVIDER_REQUEST_BYTES = 1024 * 1024
@@ -94,15 +96,14 @@ class ProviderCapabilities:
         if (self.requires_reasoning_replay
                 and self.reasoning_response_field == "none"):
             raise ValueError("reasoning replay requires a response field")
-        for name, ceiling in (
-            ("max_request_bytes", MAX_PROVIDER_REQUEST_BYTES),
-            ("max_response_bytes", MAX_PROVIDER_RESPONSE_BYTES),
-        ):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError(f"{name} must be an integer")
-            if value < 1024 or value > ceiling:
-                raise ValueError(f"{name} must be between 1024 and {ceiling}")
+        validate_bounded_ints(
+            self,
+            {
+                "max_request_bytes": MAX_PROVIDER_REQUEST_BYTES,
+                "max_response_bytes": MAX_PROVIDER_RESPONSE_BYTES,
+            },
+            floor=1024,
+        )
         if self.schema_version != PROVIDER_CAPABILITY_SCHEMA_VERSION:
             raise ValueError("unsupported provider capability schema version")
 
@@ -145,20 +146,7 @@ class ProviderFailureEvidence:
     reasoning_repeats: bool | None = None
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "code": self.code.value,
-            "status_code": self.status_code,
-            "request_id": self.request_id,
-            "retry_after": self.retry_after,
-            "response_sha256": self.response_sha256,
-            "response_excerpt": self.response_excerpt,
-            "request_features": list(self.request_features),
-            "finish_reason": self.finish_reason,
-            "prompt_tokens": self.prompt_tokens,
-            "completion_tokens": self.completion_tokens,
-            "total_tokens": self.total_tokens,
-            "response_bytes": self.response_bytes,
-            "reasoning_chars": self.reasoning_chars,
-            "reasoning_tool_markup": self.reasoning_tool_markup,
-            "reasoning_repeats": self.reasoning_repeats,
-        }
+        result = asdict(self)
+        result["code"] = self.code.value
+        result["request_features"] = list(self.request_features)
+        return result

@@ -153,8 +153,12 @@ def remove_single_patch(path, patch_filename):
         return False
 
 
-def remove_patches_from_position(path, patch_filename):
+def remove_patches_from_position(path, patch_filename, keep=()):
     """Remove a patch and all subsequent patches from SRC_URI.
+
+    Subsequent patches whose line contains any ``keep`` substring are left in
+    place (for patches the test target does not depend on and later build
+    steps need).
 
     "Subsequent" means later in the file, not merely later within the same
     ``SRC_URI`` statement: many recipes declare one patch per
@@ -193,7 +197,8 @@ def remove_patches_from_position(path, patch_filename):
                 found_target = True
 
             if (found_target and in_src_uri and 'file://' in line
-                    and '.patch' in line):
+                    and '.patch' in line
+                    and not any(k in line for k in keep)):
                 m = re.search(r'file://([^\s"\\]+)', line)
                 if m:
                     removed.append(m.group(1))
@@ -295,7 +300,7 @@ def _patch_tail(path):
 
 
 def remove_cve_patch(oe_dir, cve_id, log_dir, prefix=None, extra_roots=None,
-                     recipe=None, only_patches=None):
+                     recipe=None, only_patches=None, keep_patches=()):
     """Remove a CVE patch and its recipe references.
 
     Searches ``oe_dir`` (openembedded-core, patches live under ``meta/``)
@@ -310,7 +315,8 @@ def remove_cve_patch(oe_dir, cve_id, log_dir, prefix=None, extra_roots=None,
     ``cve_id`` may be a ``<cve-id>+<recipe>`` roster key: the real CVE ID is
     used for the search and the full key for the saved reference copies, so
     the harness finds them under the key it iterates on. ``recipe`` limits
-    recipe edits to that PN (and ``.inc`` files beside its ``.bb``), and
+    recipe edits to that PN (and ``.inc`` files beside its ``.bb``),
+    ``keep_patches`` names substrings of later patches that stay in SRC_URI, and
     ``only_patches`` limits removal to those exact patch paths, so the other
     recipe patched for the same CVE is left alone.
     """
@@ -399,7 +405,8 @@ def remove_cve_patch(oe_dir, cve_id, log_dir, prefix=None, extra_roots=None,
 
             for recipe_root, path in _recipe_files('*.bb'):
                 removed_patches = remove_patches_from_position(
-                    os.path.join(recipe_root, path), patch_filename)
+                    os.path.join(recipe_root, path), patch_filename,
+                    keep_patches)
                 if removed_patches:
                     abs_path = os.path.abspath(os.path.join(recipe_root, path))
                     print(f"RECIPE:{abs_path}")
@@ -413,7 +420,8 @@ def remove_cve_patch(oe_dir, cve_id, log_dir, prefix=None, extra_roots=None,
                         all_removed_files.add(extra)
             for recipe_root, path in _recipe_files('*.inc'):
                 removed_patches = remove_patches_from_position(
-                    os.path.join(recipe_root, path), patch_filename)
+                    os.path.join(recipe_root, path), patch_filename,
+                    keep_patches)
                 if removed_patches:
                     abs_path = os.path.abspath(os.path.join(recipe_root, path))
                     print(f"RECIPE:{abs_path}")
@@ -427,7 +435,8 @@ def remove_cve_patch(oe_dir, cve_id, log_dir, prefix=None, extra_roots=None,
                         all_removed_files.add(extra)
             for recipe_root, path in _recipe_files('*.bbappend'):
                 removed_patches = remove_patches_from_position(
-                    os.path.join(recipe_root, path), patch_filename)
+                    os.path.join(recipe_root, path), patch_filename,
+                    keep_patches)
                 if removed_patches:
                     abs_path = os.path.abspath(os.path.join(recipe_root, path))
                     print(f"RECIPE:{abs_path}")
@@ -453,7 +462,8 @@ def remove_cve_patch(oe_dir, cve_id, log_dir, prefix=None, extra_roots=None,
                     for fname in all_removed_files:
                         if fname not in content:
                             continue
-                        removed = remove_patches_from_position(abs_path, fname)
+                        removed = remove_patches_from_position(
+                            abs_path, fname, keep_patches)
                         if removed:
                             changed = True
                             with open(abs_path) as f:
@@ -812,8 +822,8 @@ def _write_report_header(f, old_patches, new_patches, method,
 
     The exact wording of these lines is a contract with
     ``tests/benchmark/bench_lib.py`` (``classify_diff_bucket``,
-    ``_common_file_count``) and ``generate_differences_report.py``; do not
-    reword them without updating both.
+    ``_common_file_count``), which defines the diff-bucket thresholds for
+    this report; do not reword them without updating it.
     """
     f.write(f"Original patches ({len(old_patches)}): "
             f"{', '.join(os.path.basename(p) for p in sorted(old_patches))}\n")
@@ -1043,6 +1053,16 @@ def roster_entry_scope(metadata_path, key):
     return recipe, patches
 
 
+def roster_keep_patches(metadata_path, key):
+    """Return the entry's optional ``keep_patches`` (patch-name substrings)."""
+    import json
+    try:
+        with open(metadata_path) as fh:
+            return json.load(fh).get(key, {}).get('keep_patches', [])
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def write_entry_metadata(metadata_path, key, output_path):
     """Write ``{cve_id: entry}`` for a ``<cve-id>+<recipe>`` roster key.
 
@@ -1116,7 +1136,8 @@ if __name__ == '__main__':
         recipe, only_patches = roster_entry_scope(metadata, sys.argv[3])
         remove_cve_patch(sys.argv[2], sys.argv[3], sys.argv[4], prefix=prefix,
                           extra_roots=extra_roots, recipe=recipe,
-                          only_patches=only_patches)
+                          only_patches=only_patches,
+                          keep_patches=roster_keep_patches(metadata, sys.argv[3]))
     elif cmd == 'entry_metadata':
         write_entry_metadata(sys.argv[2], sys.argv[3], sys.argv[4])
     elif cmd == 'compare':

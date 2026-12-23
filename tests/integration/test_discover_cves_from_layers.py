@@ -14,6 +14,8 @@ real recipe.
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from discover_cves_from_layers import _deduce_recipe, discover  # noqa: E402
 
@@ -247,46 +249,53 @@ def _chain(layer):
     return entry["series"][0]["commits"]
 
 
-def test_chain_follows_the_recipes_src_uri_order_not_the_file_name(tmp_path):
-    """``CVE-X-regression_p1.patch`` sorts before ``CVE-X.patch`` because ``-``
-    precedes ``.``, which listed the regression fixes before the fix they
-    repair (cups CVE-2026-34980: the corrector cherry-picked a fix for code
-    the CVE fix had not introduced yet)."""
-    layer = _layer_with_chain(tmp_path, [
-        "CVE-2026-1000.patch",
-        "CVE-2026-1000-regression_p1.patch",
-        "CVE-2026-1000-regression_p2.patch"])
-
-    assert _chain(layer) == [_MAIN, _REG1, _REG2]
-
-
-def test_chain_order_is_the_src_uri_order_even_when_it_is_not_numeric(tmp_path):
-    layer = _layer_with_chain(tmp_path, [
-        "CVE-2026-1000.patch",
-        "CVE-2026-1000-regression_p2.patch",
-        "CVE-2026-1000-regression_p1.patch"])
-
-    assert _chain(layer) == [_MAIN, _REG2, _REG1]
-
-
-def test_chain_order_reads_an_inc_file_next_to_the_recipe(tmp_path):
-    layer = _layer_with_chain(tmp_path, [
-        "CVE-2026-1000.patch",
-        "CVE-2026-1000-regression_p1.patch",
-        "CVE-2026-1000-regression_p2.patch"], recipe_file="foo.inc")
+def _require_foo_inc(layer):
+    """The recipe pulls in the patch list via an included .inc file."""
     (layer / "recipes-x" / "foo" / "foo_1.0.bb").write_text(
         "require foo.inc\n", encoding="utf-8")
 
-    assert _chain(layer) == [_MAIN, _REG1, _REG2]
 
+@pytest.mark.parametrize(('src_uri_names', 'recipe_file', 'extra_setup', 'expected'), [
+    pytest.param(
+        ["CVE-2026-1000.patch", "CVE-2026-1000-regression_p1.patch",
+         "CVE-2026-1000-regression_p2.patch"],
+        "foo_1.0.bb", None, [_MAIN, _REG1, _REG2],
+        id="follows_the_recipes_src_uri_order_not_the_file_name"),
+    pytest.param(
+        ["CVE-2026-1000.patch", "CVE-2026-1000-regression_p2.patch",
+         "CVE-2026-1000-regression_p1.patch"],
+        "foo_1.0.bb", None, [_MAIN, _REG2, _REG1],
+        id="order_is_the_src_uri_order_even_when_it_is_not_numeric"),
+    pytest.param(
+        ["CVE-2026-1000.patch", "CVE-2026-1000-regression_p1.patch",
+         "CVE-2026-1000-regression_p2.patch"],
+        "foo.inc", _require_foo_inc, [_MAIN, _REG1, _REG2],
+        id="order_reads_an_inc_file_next_to_the_recipe"),
+    pytest.param(
+        ["CVE-2026-1000.patch", "CVE-2026-1000-regression_p1.patch"],
+        "foo_1.0.bb", None, [_REG1, _REG2, _MAIN],
+        id="keeps_the_file_name_order_when_no_recipe_lists_every_patch"),
+])
+def test_chain_order(tmp_path, src_uri_names, recipe_file, extra_setup, expected):
+    """Chain ordering rationale, one case per variant:
 
-def test_chain_keeps_the_file_name_order_when_no_recipe_lists_every_patch(tmp_path):
-    """Without a recipe naming all the patches there is no order to trust, so
-    the previous deterministic file-name order is kept."""
-    layer = _layer_with_chain(tmp_path, [
-        "CVE-2026-1000.patch", "CVE-2026-1000-regression_p1.patch"])
+    - ``CVE-X-regression_p1.patch`` sorts before ``CVE-X.patch`` because ``-``
+      precedes ``.``, which listed the regression fixes before the fix they
+      repair (cups CVE-2026-34980: the corrector cherry-picked a fix for code
+      the CVE fix had not introduced yet), so the real order must come from
+      the recipe's ``SRC_URI``, not the file name.
+    - That ``SRC_URI`` order is followed even when the file names are not in
+      numeric order.
+    - The ``SRC_URI`` order is also read out of an ``.inc`` file ``require``d
+      by the recipe, not just the recipe itself.
+    - Without a recipe naming every patch there is no order to trust, so the
+      previous deterministic file-name order is kept.
+    """
+    layer = _layer_with_chain(tmp_path, src_uri_names, recipe_file=recipe_file)
+    if extra_setup is not None:
+        extra_setup(layer)
 
-    assert _chain(layer) == [_REG1, _REG2, _MAIN]
+    assert _chain(layer) == expected
 
 
 def test_a_patch_name_that_is_a_prefix_of_another_does_not_confuse_the_order(tmp_path):

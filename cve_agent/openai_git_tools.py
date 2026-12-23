@@ -16,14 +16,14 @@ import subprocess
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, cast
 
 from shared import TEXT_ENCODING, TEXT_ERRORS, build_git_env
 
 from .openai_backend import validate_openai_model
-from .openai_deadline import RuntimeTimeoutError, SessionDeadline
+from .openai_deadline import RuntimeTimeoutError, SessionDeadline, validate_bounded_ints
 from .openai_tools import (
     MAX_MODEL_RESULT_BYTES,
     TOOL_CONTRACTS,
@@ -230,24 +230,9 @@ class GitToolLimits:
     max_sequence_commits: int = MAX_GIT_SEQUENCE_COMMITS
 
     def __post_init__(self) -> None:
-        ceilings = {
-            "max_revision_bytes": MAX_GIT_REVISION_BYTES,
-            "max_paths": MAX_GIT_PATHS,
-            "max_log_entries": MAX_GIT_LOG_ENTRIES,
-            "max_status_paths": MAX_GIT_STATUS_PATHS,
-            "max_output_bytes": MAX_GIT_OUTPUT_BYTES,
-            "max_diff_bytes": MAX_GIT_DIFF_BYTES,
-            "max_diagnostic_bytes": MAX_GIT_DIAGNOSTIC_BYTES,
-            "max_resolution_note_bytes": MAX_RESOLUTION_NOTE_BYTES,
-            "max_command_seconds": MAX_GIT_COMMAND_SECONDS,
-            "max_sequence_commits": MAX_GIT_SEQUENCE_COMMITS,
-        }
-        for name, ceiling in ceilings.items():
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError(f"{name} must be an integer")
-            if value < 1 or value > ceiling:
-                raise ValueError(f"{name} must be between 1 and {ceiling}")
+        ceilings: dict[str, int] = {
+            field.name: cast(int, field.default) for field in fields(self)}
+        validate_bounded_ints(self, ceilings)
         if self.max_diff_bytes > MAX_MODEL_RESULT_BYTES:
             raise ValueError("max_diff_bytes exceeds the model result ceiling")
 
@@ -1415,7 +1400,7 @@ class GitToolRuntime(FileToolRuntime):
         except (OSError, UnicodeError) as exc:
             raise ToolOperationalError("unable to read Git's cherry-pick message") from exc
         message = build_cherry_pick_message(original, note_value, self._model)
-        self._replace_internal_message(message_path, message)
+        self._replace_internal_message_bytes(message_path, message.encode("utf-8"))
 
         try:
             if self._before_operation is not None:
@@ -1652,11 +1637,7 @@ class GitToolRuntime(FileToolRuntime):
 
         changed = self._changed_paths(after_head)
         changed_paths = sorted({item.path for item in changed})
-        unsupported = sorted({
-            item.path for item in changed
-            if item.old_mode in {"120000", "160000"}
-            or item.new_mode in {"120000", "160000"}
-        })
+        unsupported = self._unsupported_mode_paths(changed)
         rejected = sorted(
             set(unsupported) | set(self._preflight_changed_paths(changed)))
         if rejected:
@@ -1693,11 +1674,7 @@ class GitToolRuntime(FileToolRuntime):
         if len(self._commit_parents(head)) > 1:
             raise ToolPolicyError("amending merge commits is not supported")
         changed = self._changed_paths(head)
-        unsupported = sorted({
-            item.path for item in changed
-            if item.old_mode in {"120000", "160000"}
-            or item.new_mode in {"120000", "160000"}
-        })
+        unsupported = self._unsupported_mode_paths(changed)
         rejected = sorted(
             set(unsupported) | set(self._preflight_changed_paths(changed)))
         if rejected:
@@ -1811,11 +1788,7 @@ class GitToolRuntime(FileToolRuntime):
                 raise GitStateError(
                     "sequencer produced a merge commit", {"commit": commit})
             changed = self._changed_paths(commit)
-            unsupported = sorted({
-                item.path for item in changed
-                if item.old_mode in {"120000", "160000"}
-                or item.new_mode in {"120000", "160000"}
-            })
+            unsupported = self._unsupported_mode_paths(changed)
             rejected = set(self._preflight_changed_paths(changed))
             rejected -= self._sequence_authorized_paths(rejected)
             rejected |= set(unsupported)
@@ -1825,11 +1798,7 @@ class GitToolRuntime(FileToolRuntime):
         self._require_idle_resolved_state()
         durable = self._changed_paths_between(
             self.trusted_git_state.session_root_head, after_head)
-        unsupported = sorted({
-            item.path for item in durable
-            if item.old_mode in {"120000", "160000"}
-            or item.new_mode in {"120000", "160000"}
-        })
+        unsupported = self._unsupported_mode_paths(durable)
         rejected = set(self._preflight_changed_paths(durable))
         rejected -= self._sequence_authorized_paths(rejected)
         rejected |= set(unsupported)
@@ -1933,32 +1902,10 @@ class GitToolRuntime(FileToolRuntime):
                     "actual_parents": list(actual_parents),
                 },
             )
-        operations = self._operation_state()
-        active = sorted(name for name, present in operations.items() if present)
-        if active:
-            raise GitStateError(
-                "typed Git operation left repository state in progress",
-                {"operations": active},
-            )
-        unmerged = self._unmerged_entries()
-        if unmerged:
-            raise GitStateError(
-                "typed Git operation left unresolved conflicts",
-                {"paths": [item["path"] for item in unmerged[:MAX_GIT_PATHS]]},
-            )
-        staged = self._staged_paths()
-        if staged:
-            raise GitStateError(
-                "typed Git operation left staged changes",
-                {"paths": staged[:MAX_GIT_PATHS]},
-            )
+        self._require_idle_resolved_state()
         durable = self._changed_paths_between(
             self.trusted_git_state.session_root_head, after_head)
-        unsupported = sorted({
-            item.path for item in durable
-            if item.old_mode in {"120000", "160000"}
-            or item.new_mode in {"120000", "160000"}
-        })
+        unsupported = self._unsupported_mode_paths(durable)
         rejected = sorted(
             set(unsupported) | set(self._preflight_changed_paths(durable)))
         if rejected:
@@ -2427,6 +2374,15 @@ class GitToolRuntime(FileToolRuntime):
             raise ToolOperationalError("Git returned an invalid tree identifier")
         return tree
 
+    @staticmethod
+    def _unsupported_mode_paths(changed: Sequence[ChangedPath]) -> list[str]:
+        """Flag changed paths whose old or new Git mode is a symlink or gitlink."""
+        return sorted({
+            item.path for item in changed
+            if item.old_mode in {"120000", "160000"}
+            or item.new_mode in {"120000", "160000"}
+        })
+
     def _preflight_changed_paths(self, changed: Sequence[ChangedPath]) -> list[str]:
         rejected = []
         for item in changed:
@@ -2506,9 +2462,6 @@ class GitToolRuntime(FileToolRuntime):
         if canonical_parent != self._git_directory:
             raise ToolPolicyError("Git message path escaped its metadata directory")
         return path
-
-    def _replace_internal_message(self, path: Path, message: str) -> None:
-        self._replace_internal_message_bytes(path, message.encode("utf-8"))
 
     def _replace_internal_message_bytes(self, path: Path, content: bytes) -> None:
         if path != self._git_directory / "MERGE_MSG":

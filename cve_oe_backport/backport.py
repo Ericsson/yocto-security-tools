@@ -4,14 +4,13 @@
 
 import argparse
 import json
-import os
 import re
 import subprocess
-import tempfile
 from pathlib import Path
 
 from cve_metadata_extractor.oe_status import _get_repo_url
 from shared import TEXT_ENCODING, TEXT_ERRORS
+from shared.atomic import atomic_write_bytes, atomic_write_text
 from shared.patch import annotate_patch_text
 
 _CVE_RE = re.compile(r"^CVE-\d{4}-\d+$")
@@ -46,16 +45,7 @@ def _write_generated_mapping(path: Path, mapping: dict[str, dict], dry_run: bool
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(mapping, indent=2) + "\n"
-    temp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-                "w", encoding=TEXT_ENCODING, dir=path.parent, delete=False) as temp_file:
-            temp_file.write(payload)
-            temp_path = Path(temp_file.name)
-        os.replace(temp_path, path)
-    finally:
-        if temp_path and temp_path.exists():
-            temp_path.unlink()
+    atomic_write_text(path, payload, encoding=TEXT_ENCODING)
 
 def _branch_repositories(branch: str) -> list[tuple[str, str]]:
     """Return repository/ref pairs in the same order as the OE status check."""
@@ -193,15 +183,7 @@ def _write_if_new(path: Path, content: str, dry_run: bool,
     if dry_run:
         return True
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp_file:
-            temp_file.write(encoded)
-            temp_path = Path(temp_file.name)
-        os.replace(temp_path, path)
-    finally:
-        if temp_path and temp_path.exists():
-            temp_path.unlink()
+    atomic_write_bytes(path, encoded)
 
     return True
 

@@ -5,13 +5,16 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from unittest.mock import MagicMock
 from unittest.mock import patch as mock_patch
 
 from cve_agent.commit_notes import MAX_WORDS_SOFT
 from cve_agent.git import (
+    expand_path_variants,
     get_all_upstream_shas,
     get_changed_files,
     get_upstream_sha,
+    has_unmerged_paths,
     install_notes_hook,
     install_scope_hook,
     remove_notes_hook,
@@ -327,3 +330,128 @@ def test_notes_hook_rejects_then_accepts_a_shortened_cherry_pick(tmp_path):
     assert accepted.returncode == 0, accepted.stderr
     assert "Kept the upstream return value." in _git(
         ws, "log", "-1", "--format=%B").stdout
+
+
+# --- has_unmerged_paths ---
+
+@mock_patch("subprocess.run")
+def test_has_unmerged_paths_no_conflicts(mock_run, tmp_path):
+    mock_run.return_value = MagicMock(returncode=0, stdout="M  file.c\n")
+    assert has_unmerged_paths(tmp_path) is False
+
+
+@mock_patch("subprocess.run")
+def test_has_unmerged_paths_with_conflicts(mock_run, tmp_path):
+    mock_run.return_value = MagicMock(returncode=0, stdout="UU file.c\n")
+    assert has_unmerged_paths(tmp_path) is True
+
+
+@mock_patch("subprocess.run")
+def test_has_unmerged_paths_git_error(mock_run, tmp_path):
+    mock_run.return_value = MagicMock(returncode=128, stdout="")
+    assert has_unmerged_paths(tmp_path) is True
+
+
+# --- expand_path_variants ---
+
+def test_expand_strips_subprojects_prefix(tmp_path):
+    """subprojects/<name>/path should expand to path when it exists in workspace."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    (ws / "gst" / "isomp4").mkdir(parents=True)
+    (ws / "gst" / "isomp4" / "qtdemux.c").write_text("")
+    allowed = {"subprojects/gst-plugins-good/gst/isomp4/qtdemux.c"}
+    expanded = expand_path_variants(allowed, ws)
+    assert "gst/isomp4/qtdemux.c" in expanded
+
+
+def test_expand_keeps_original(tmp_path):
+    """Original paths are always kept in the expanded set."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    allowed = {"subprojects/foo/bar.c", "src/main.c"}
+    expanded = expand_path_variants(allowed, ws)
+    assert "subprojects/foo/bar.c" in expanded
+    assert "src/main.c" in expanded
+
+
+def test_expand_src_prefix(tmp_path):
+    """src/foo.c expands to foo.c when it exists at workspace root."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    (ws / "main.c").write_text("")
+    allowed = {"src/main.c"}
+    expanded = expand_path_variants(allowed, ws)
+    assert "main.c" in expanded
+
+
+def test_expand_adds_src_prefix(tmp_path):
+    """foo.c expands to src/foo.c when that path exists in workspace."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    (ws / "src").mkdir()
+    (ws / "src" / "main.c").write_text("")
+    allowed = {"main.c"}
+    expanded = expand_path_variants(allowed, ws)
+    assert "src/main.c" in expanded
+
+
+def test_expand_no_false_positives(tmp_path):
+    """Don't add variants for files that don't exist in workspace."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    allowed = {"subprojects/foo/bar.c", "src/missing.c"}
+    expanded = expand_path_variants(allowed, ws)
+    assert "bar.c" not in expanded
+    assert "missing.c" not in expanded
+
+
+def test_expand_finds_file_moved_between_branches(tmp_path):
+    """A stable branch keeping a file at another path is still in scope.
+
+    libsoup 3.x holds websocket sources in libsoup/websocket/; the 2.4 branch
+    that the libsoup-2.4 recipe builds keeps them flat in libsoup/. Scope
+    derived from a 3.x commit named a path absent from the 2.4 tree, so the
+    agent could not edit the one file it needed (CVE-2024-52532).
+    """
+    ws = tmp_path / "workspace"
+    (ws / "libsoup").mkdir(parents=True)
+    (ws / "libsoup" / "soup-websocket-connection.c").write_text("")
+    allowed = {"libsoup/websocket/soup-websocket-connection.c"}
+    expanded = expand_path_variants(allowed, ws)
+    assert "libsoup/soup-websocket-connection.c" in expanded
+    # The upstream path is still kept, so the hook accepts either spelling.
+    assert "libsoup/websocket/soup-websocket-connection.c" in expanded
+
+
+def test_expand_ignores_ambiguous_basename(tmp_path):
+    """An ambiguous basename must not silently widen scope to the wrong file."""
+    ws = tmp_path / "workspace"
+    (ws / "a").mkdir(parents=True)
+    (ws / "b").mkdir(parents=True)
+    (ws / "a" / "Makefile").write_text("")
+    (ws / "b" / "Makefile").write_text("")
+    expanded = expand_path_variants({"upstream/dir/Makefile"}, ws)
+    assert "a/Makefile" not in expanded
+    assert "b/Makefile" not in expanded
+
+
+def test_expand_does_not_search_when_path_already_exists(tmp_path):
+    """An existing upstream path needs no moved-file search."""
+    ws = tmp_path / "workspace"
+    (ws / "libsoup" / "websocket").mkdir(parents=True)
+    (ws / "libsoup" / "websocket" / "conn.c").write_text("")
+    # A decoy at another path must not be pulled into scope.
+    (ws / "other").mkdir()
+    (ws / "other" / "conn.c").write_text("")
+    expanded = expand_path_variants({"libsoup/websocket/conn.c"}, ws)
+    assert "other/conn.c" not in expanded
+
+
+def test_expand_skips_git_directory_when_searching(tmp_path):
+    """A match inside .git is not a source file and must be ignored."""
+    ws = tmp_path / "workspace"
+    (ws / ".git").mkdir(parents=True)
+    (ws / ".git" / "config.c").write_text("")
+    expanded = expand_path_variants({"src/config.c"}, ws)
+    assert ".git/config.c" not in expanded

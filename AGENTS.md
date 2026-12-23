@@ -10,16 +10,19 @@
 │   ├── exit_codes.py            # Exit codes 0–17 (single source of truth)
 │   ├── paths.py                 # XDG Base Directory paths (data_dir, cache_dir)
 │   ├── json_cache.py            # Gzip-compressed JSON cache (atomic writes)
+│   ├── atomic.py                # Atomic text/bytes file writes (temp sibling + os.replace)
+│   ├── git_runner.py            # Shared git/subprocess helpers (run_capture, run_git_stdout)
 │   ├── handoff.py               # Corrector-to-agent repository state contract
 │   ├── patch.py                 # Shared patch metadata and format-patch helpers
+│   ├── plugins.py               # load_plugins(): extra/ *.py auto-discovery with
+│   │                            # dir ownership/world-writable checks (+ per-file for backends)
 │   └── url_parser.py            # URL → commit hash/PR extraction
 ├── cve_metadata_extractor/      # Tool 1: find fix commits
-│   ├── sources.py               # CveSource base + SOURCE_REGISTRY + plugin loader
+│   ├── sources.py               # CveSource base + SOURCE_REGISTRY; plugin loading via shared/plugins.py
 │   ├── cve_sources.py           # Input loading (cve-summary.json, VEX)
 │   ├── oe_status.py             # Check CVE status in OE branches
-│   ├── debian.py / osv.py / cvelistv5.py / uct.py / ubuntu.py  # Data sources
-│   │                            # (uct.py = Ubuntu CVE Tracker local clone, default-on;
-│   │                            #  ubuntu.py = legacy per-CVE HTTP API, deprecated/opt-in via --ubuntu-api)
+│   ├── debian.py / osv.py / cvelistv5.py / uct.py  # Data sources
+│   │                            # (uct.py = Ubuntu CVE Tracker local clone, default-on)
 │   └── config.json              # Public URLs (override via CVE_EXTRACTOR_CONFIG)
 ├── cve_oe_backport/             # Standalone OE patch + bbappend generator
 │   ├── backport.py              # Cache/metadata inputs, shared patch annotation, layer output
@@ -46,7 +49,6 @@
 │   ├── result.py                # Versioned workflow/build/security outcomes
 │   ├── artifacts.py             # Durable per-attempt audit artifacts
 │   ├── semantic_validation.py   # Offline security-equivalence gate
-│   ├── evaluation.py            # Reproducible backend campaign harness
 │   ├── context.py / knowledge.py / review.py
 │   ├── commit_notes.py          # Length budget for the AI's `Conflicts
 │   │                            # Resolved:` notes (commit-msg hook + gate)
@@ -54,6 +56,8 @@
 │   └── instructions/           # Per-phase workflow fragments embedded into
 │                               # context.md by exit code (conflict/build/ptest)
 ├── extra/                       # Plugin directory (.gitignore'd .py files)
+├── docs/                        # Per-tool and per-feature user docs
+├── fuzz/ , tools/               # ClusterFuzzLite targets; benchmark plotting scripts
 └── tests/{agent,backport,corrector,extractor,shared,benchmark,integration}/
     └── benchmark/                # cve-agent model benchmark (see its own README.md)
         ├── run_benchmark.sh      # Orchestrator: fixed CVE roster x models, then AI judge
@@ -126,7 +130,7 @@ Before creating or amending any commit, run the full CI pipeline locally:
 
 ```sh
 ruff check .
-mypy cve_agent cve_corrector cve_metadata_extractor shared
+mypy cve_agent cve_corrector cve_metadata_extractor cve_oe_backport shared
 pytest --cov --cov-report=term-missing
 ```
 

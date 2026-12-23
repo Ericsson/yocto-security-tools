@@ -5,11 +5,12 @@
 Adding a new source requires only dropping a .py file in the extra/ directory
 (or the path specified by CVE_EXTRA_SOURCES_DIR). No existing files need modification.
 """
-import importlib.util
 import logging
 import os
 from pathlib import Path
 from typing import Any
+
+from shared.plugins import load_plugins
 
 # Registry of all source instances, populated by each source module at import.
 SOURCE_REGISTRY: list["CveSource"] = []
@@ -58,40 +59,16 @@ def _load_extra_sources():
     """Auto-discover and load source plugins from extra/ directory.
 
     Only loads from the project's own extra/ directory or a path explicitly
-    set via CVE_EXTRA_SOURCES_DIR. Symlinks are resolved before validation.
+    set via CVE_EXTRA_SOURCES_DIR.
     """
     project_root = Path(__file__).resolve().parent.parent
     extra_dir = os.environ.get('CVE_EXTRA_SOURCES_DIR',
                                str(project_root / 'extra'))
-    extra_path = Path(extra_dir).resolve()
-    if not extra_path.is_dir():
-        return
-    # Security: refuse to load plugins from world-writable directories
-    # or directories not owned by the current user
-    dir_stat = extra_path.stat()
-    if dir_stat.st_mode & 0o002:
-        logging.warning(
-            "Plugin directory %s is world-writable, skipping plugin loading",
-            extra_path)
-        return
-    if dir_stat.st_uid != os.getuid():
-        logging.warning(
-            "Plugin directory %s not owned by current user, skipping",
-            extra_path)
-        return
-    for py_file in sorted(extra_path.glob('*.py')):
-        if py_file.name.startswith('_'):
-            continue
-        try:
-            spec = importlib.util.spec_from_file_location(
-                f"extra.{py_file.stem}", py_file)
-            if spec is None or spec.loader is None:
-                continue
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)  # type: ignore[union-attr]
-        except Exception as e:
-            logging.warning("Failed to load extra source %s: %s",
-                            py_file.name, e)
+
+    def _log_failure(filename, exc):
+        logging.warning("Failed to load extra source %s: %s", filename, exc)
+
+    load_plugins(Path(extra_dir), 'extra.', log_failure=_log_failure)
 
 
 _load_extra_sources()

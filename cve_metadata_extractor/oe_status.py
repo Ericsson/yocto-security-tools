@@ -226,7 +226,6 @@ def _do_check_status_uncached(token, repo_dir, cve, branch, lts_collab=False):
     branches = [
         (_get_repo_url('oe_core_url'), branch, None),
         (_get_repo_url('oe_core_contrib_url'), f"stable/{branch}-next", "in_next"),
-        (_get_repo_url('oe_core_contrib_url'), f"stable/{branch}-next", "in_next"),
         (_get_repo_url('meta_openembedded_url'), branch, None),
         (_get_repo_url('meta_openembedded_url'), f"{branch}-next", "in_next"),
         (_get_repo_url('meta_openembedded_contrib_url'), f"stable/{branch}-next", "in_next"),

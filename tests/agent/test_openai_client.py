@@ -662,6 +662,35 @@ def test_connection_failure_and_timeout_are_distinct():
     assert "secret timeout detail" not in str(timeout_exc.value)
 
 
+def test_timeout_kind_finds_nested_timeouts_and_survives_cycles():
+    from cve_agent.openai_client import _transport_timeout_kind
+
+    wrapped = requests.ConnectionError(requests.ConnectTimeout("inner"))
+    assert _transport_timeout_kind(wrapped) == "connect"
+
+    cause = requests.ConnectionError("outer")
+    cause.__cause__ = TimeoutError("read stalled")
+    assert _transport_timeout_kind(cause) == "read"
+
+    first, second = requests.ConnectionError("a"), requests.ConnectionError("b")
+    first.__cause__, second.__cause__ = second, first
+    first.__context__ = second  # reached twice: the seen-set must stop the walk
+    assert _transport_timeout_kind(first) is None
+
+
+def test_zero_retry_delay_does_not_sleep_or_emit_an_event():
+    sleeps: list[float] = []
+    events: list[OpenAIClientEvent] = []
+    client = _client(
+        FakeTransport(), sleep=sleeps.append, events=events,
+        retry=OpenAIRetryPolicy(max_attempts=2))
+
+    client._retry_sleep(1, 0.0)
+
+    assert sleeps == []
+    assert events == []
+
+
 @pytest.mark.parametrize(("exception", "error_type", "code"), [
     (requests.ConnectTimeout("connect secret"), OpenAIConnectTimeoutError,
      ProviderErrorCode.CONNECT_TIMEOUT),

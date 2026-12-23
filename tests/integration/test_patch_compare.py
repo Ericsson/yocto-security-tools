@@ -137,11 +137,6 @@ def _compare(tmp_path, old_text, new_text, old_name="reference.patch",
             diff_patch.read_text() if diff_patch.exists() else "")
 
 
-class TestMarkerContract:
-    def test_marker_matches_bench_lib(self):
-        assert test_utils.ONE_SIDED_MARKER == ONE_SIDED_MARKER
-
-
 class TestStripDiffPrefix:
     def test_strips_b_prefix(self):
         assert test_utils._strip_diff_prefix("b/filename.c") == "filename.c"

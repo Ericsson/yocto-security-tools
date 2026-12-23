@@ -19,7 +19,7 @@ def _fake_output(monkeypatch, settings="", help_text=""):
 
 def test_no_pin_adds_no_engine_flag(monkeypatch):
     _fake_output(monkeypatch, help_text="--agent-engine")
-    cmd = kb.KiroBackend._build_kiro_cmd("p", None, "m", interactive=False)
+    cmd = kb.KiroBackend._build_kiro_cmd("p", "m", interactive=False)
     assert "--agent-engine" not in cmd
 
 
@@ -27,7 +27,7 @@ def test_no_pin_adds_no_engine_flag(monkeypatch):
 def test_pin_adds_engine_flag(monkeypatch, engine):
     monkeypatch.setenv(kb.ENGINE_ENV, engine)
     _fake_output(monkeypatch, help_text="--agent-engine <ENGINE>")
-    cmd = kb.KiroBackend._build_kiro_cmd("p", None, "m", interactive=False)
+    cmd = kb.KiroBackend._build_kiro_cmd("p", "m", interactive=False)
     i = cmd.index("--agent-engine")
     assert cmd[i + 1] == engine.lower()
     assert cmd[-1] == "p"
@@ -36,7 +36,7 @@ def test_pin_adds_engine_flag(monkeypatch, engine):
 def test_pin_ignored_when_cli_lacks_flag(monkeypatch):
     monkeypatch.setenv(kb.ENGINE_ENV, "v2")
     _fake_output(monkeypatch, help_text="--agent <AGENT>")
-    cmd = kb.KiroBackend._build_kiro_cmd("p", None, "m", interactive=False)
+    cmd = kb.KiroBackend._build_kiro_cmd("p", "m", interactive=False)
     assert "--agent-engine" not in cmd
 
 

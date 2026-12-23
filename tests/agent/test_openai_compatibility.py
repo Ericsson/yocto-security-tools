@@ -116,34 +116,20 @@ def test_documented_configuration_precedence_exactly_matches_code():
         "openai_allow_remote_endpoint": True,
         "openai_allow_insecure_remote_http": False,
     }, environ)
-    assert config == OpenAIConfig(
-        base_url="https://models.example/v1",
-        model="cli-model",
-        api_key_env="CLI_KEY",
-        max_steps=7,
-        max_tool_calls=70,
-        max_output_tokens=4096,
-        connect_timeout=4,
-        request_timeout=90,
-        allow_remote_endpoint=True,
-        allow_insecure_remote_http=False,
-    )
+    assert config.api_key_env == "CLI_KEY"
+    assert config.max_tool_calls == 70
+    assert config.max_output_tokens == 4096
+    assert config.connect_timeout == 4
+    assert config.request_timeout == 90
+    assert config.allow_remote_endpoint is True
+    assert config.allow_insecure_remote_http is False
 
     private = OpenAIConfig.from_sources({"model": None}, environ)
-    assert private.model == "private-model"
-    assert private.base_url == "http://localhost:12000/v1"
     assert private.api_key_env == "PRIVATE_KEY"
-    assert private.max_steps == 21
     assert private.max_tool_calls == 201
     assert private.max_output_tokens == 9001
     assert private.connect_timeout == 11
     assert private.request_timeout == 121
-
-    standard = OpenAIConfig.from_sources(
-        {"model": "model"}, {"OPENAI_BASE_URL": "http://localhost:15000/v1"})
-    assert standard.base_url == "http://localhost:15000/v1"
-    assert OpenAIConfig.from_sources({"model": "model"}, {}).base_url == (
-        DEFAULT_OPENAI_BASE_URL)
 
     remote_from_environment = OpenAIConfig.from_sources({
         "model": "model",

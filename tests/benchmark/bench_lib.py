@@ -10,6 +10,7 @@ so difficulty tiers stay easy to eyeball and retune.
 from __future__ import annotations
 
 import csv
+import glob
 import json
 import os
 import re
@@ -848,9 +849,8 @@ def _sum_csv_column(csv_path: str | Path, column: str) -> float:
 
 # Thresholds for bucketing how far a generated patch's line-count diverges
 # from the reference (human) patch, per compare_patches_detailed's
-# "Differences: N lines" output. Mirrors generate_differences_report.py's
-# categories so both reports agree on what counts as "minor" vs "moderate"
-# vs "major".
+# "Differences: N lines" output. These are the canonical minor/moderate/major
+# bucket boundaries, shared with the integration differences report.
 MINOR_DIFF_LINES_THRESHOLD = 10
 # A judge-diff bucket boundary, unrelated to score_tier's conflict/file
 # thresholds above -- this one sizes an already-clean model-vs-reference
@@ -940,6 +940,32 @@ def _common_file_count(differences_text: str) -> int:
     return original_count - missing
 
 
+
+
+# --- Reference patch discovery ----------------------------------------------
+
+def reference_patches(results_dir: Path, cve_id: str, prefix: str) -> list[Path]:
+    """Return the saved reference copies of the recipe's original patches.
+
+    Mirrors ``compare_patches_detailed``'s selection in
+    ``tests/integration/test_common.sh``: the ``<prefix>_<cve>_*`` copies,
+    minus comparison outputs and agent copies. Shared by
+    ``judge_campaign.py`` (``prefix='full'``) and ``backfill_diffs.py``
+    (``prefix='bench'``), whose saved copies differ only in that prefix.
+
+    Args:
+        results_dir: Directory the copies were saved into.
+        cve_id: CVE identifier.
+        prefix: Filename prefix the run used for its saved copies.
+
+    Returns:
+        Matching paths, sorted.
+    """
+    pattern = f"{prefix}_{glob.escape(cve_id)}_*.patch"
+    return [
+        path for path in sorted(results_dir.glob(pattern))
+        if not path.name.endswith("_diff.patch") and "_agent_" not in path.name
+    ]
 
 
 # --- Judge phase (phase 2) ---------------------------------------------------

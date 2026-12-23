@@ -9,7 +9,20 @@ import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
+import cve_corrector.recipe_ops as recipe_ops
 from cve_corrector.recipe_ops import relocate_new_bbappends, resolve_bbappend_dir
+
+
+@pytest.fixture(autouse=True)
+def _clear_selected_file_cache():
+    """resolve_bbappend_dir resolves FILE via the cached _selected_recipe_file,
+    shared across tests here that reuse the recipe name 'curl' with
+    different tmp_path locations."""
+    recipe_ops._selected_recipe_file.cache_clear()
+    yield
+    recipe_ops._selected_recipe_file.cache_clear()
 
 
 def _proc(stdout='', rc=0):

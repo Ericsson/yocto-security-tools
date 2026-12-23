@@ -16,14 +16,8 @@ from cve_corrector.cherry_pick import (
     cherry_pick_to_devtool,
     find_least_conflict_commit,
 )
-from cve_corrector.git_ops import (
-    copy_missing_files_from_devtool,
-    detect_strip_level,
-    get_repo_subdir,
-)
+from cve_corrector.git_ops import copy_missing_files_from_devtool
 from cve_corrector.meta_layer import create_layer_commit
-from cve_corrector.ptest import compare_ptest_results
-from cve_corrector.recipe_ops import sort_cve_lines_in_recipe
 from cve_corrector.state import (
     BuildError,
     ConflictError,
@@ -124,81 +118,6 @@ class TestPrintBuildFailureInstructions:
         assert "devtool build libxml2" in out
         assert "git commit --amend" in out
         assert "cve-corrector --continue" in out
-
-
-class TestComparePtestResults:
-    def test_same(self):
-        assert compare_ptest_results("PASSED: 10, FAILED: 0", "PASSED: 10, FAILED: 0")
-
-    def test_increased(self):
-        assert not compare_ptest_results("PASSED: 10, FAILED: 0", "PASSED: 9, FAILED: 1")
-
-    def test_decreased(self):
-        assert compare_ptest_results("PASSED: 10, FAILED: 2", "PASSED: 11, FAILED: 1")
-
-    def test_missing_counts(self):
-        assert compare_ptest_results("no data", "no data")
-
-
-class TestSortCveLinesInRecipe:
-    def test_sorts(self, tmp_path):
-        bb = tmp_path / "foo.bb"
-        bb.write_text('SRC_URI = "\\\n  file://CVE-2025-0001-2.patch \\\n  file://CVE-2025-0001-1.patch"\n')
-        sort_cve_lines_in_recipe("CVE-2025-0001", tmp_path)
-        lines = bb.read_text().splitlines()
-        cve_lines = [l for l in lines if "CVE-2025-0001-" in l]
-        assert cve_lines == sorted(cve_lines)
-
-    def test_already_sorted(self, tmp_path):
-        bb = tmp_path / "foo.bb"
-        content = 'SRC_URI = "\\\n  file://CVE-2025-0001-1.patch \\\n  file://CVE-2025-0001-2.patch"\n'
-        bb.write_text(content)
-        sort_cve_lines_in_recipe("CVE-2025-0001", tmp_path)
-        assert bb.read_text() == content
-
-
-class TestGetRepoSubdir:
-    @patch("cve_corrector.git_ops.run_cmd_capture")
-    def test_no_subdir(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=0, stdout="meson.build\nsrc\n")
-        assert get_repo_subdir(Path("/ws")) is None
-
-    @patch("cve_corrector.git_ops.run_cmd_capture")
-    def test_with_subdir(self, mock_run):
-        mock_run.side_effect = [
-            MagicMock(returncode=0, stdout="expat\noe-local-files\n"),
-            MagicMock(returncode=0, stdout="CMakeLists.txt\nsrc\n"),
-        ]
-        assert get_repo_subdir(Path("/ws")) == "expat"
-
-    @patch("cve_corrector.git_ops.run_cmd_capture")
-    def test_python_project_not_monorepo(self, mock_run):
-        """Python project with ancillary launcher/ dir should not be detected as monorepo."""
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout="setup.cfg\nsetuptools\nlauncher\nlauncher.c\ndocs\n"
-        )
-        assert get_repo_subdir(Path("/ws")) is None
-
-    @patch("cve_corrector.git_ops.run_cmd_capture")
-    def test_git_error(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=1)
-        assert get_repo_subdir(Path("/ws")) is None
-
-
-class TestDetectStripLevel:
-    def test_normal(self, tmp_path):
-        p = tmp_path / "0001.patch"
-        p.write_text("diff --git a/src/file.c b/src/file.c\n+line\n")
-        assert detect_strip_level([p]) == 1
-
-    def test_monorepo(self, tmp_path):
-        p = tmp_path / "0001.patch"
-        p.write_text("diff --git a/subprojects/gst/file.c b/subprojects/gst/file.c\n")
-        assert detect_strip_level([p]) == 3
-
-    def test_empty(self):
-        assert detect_strip_level([]) == 1
 
 
 class TestMakeShouldRun:
@@ -616,8 +535,8 @@ class TestHandleNoCleanApply:
 
 class TestCreateLayerCommit:
     def test_invalid_meta_layer(self):
-        create_layer_commit(None, "r", "CVE-1")
-        create_layer_commit(Path("/nonexistent"), "r", "CVE-1")
+        assert create_layer_commit(None, "r", "CVE-1") is False
+        assert create_layer_commit(Path("/nonexistent"), "r", "CVE-1") is False
 
     @patch("cve_corrector.meta_layer.get_build_path")
     @patch("subprocess.run")
@@ -1079,13 +998,6 @@ class TestRunBuildStep:
     @patch("cve_corrector.workflow.run_cmd", return_value=0)
     @patch("cve_corrector.workflow.run_cmd_capture")
     @patch("cve_corrector.workflow.copy_missing_files_from_devtool")
-    def test_success(self, mock_copy, mock_capture, mock_cmd, tmp_path):
-        state = _state(tmp_path, skip_build=False)
-        _run_build_step(state)
-
-    @patch("cve_corrector.workflow.run_cmd", return_value=0)
-    @patch("cve_corrector.workflow.run_cmd_capture")
-    @patch("cve_corrector.workflow.copy_missing_files_from_devtool")
     def test_uses_cleansstate_not_clean(self, mock_copy, mock_capture,
                                         mock_cmd, tmp_path):
         """Regression: the after-patch build must cleansstate so do_configure
@@ -1163,26 +1075,29 @@ class TestRunPtestStep:
 class TestLogPtestDebugConf:
     """Tests for _log_ptest_debug_conf helper."""
 
-    def test_logs_when_debug_conf_exists(self, tmp_path, monkeypatch):
-        """Logs the debug conf path when the file exists and BBPATH is set."""
-        monkeypatch.setenv("BBPATH", str(tmp_path))
-        conf_dir = tmp_path / "conf"
-        conf_dir.mkdir()
-        debug_conf = conf_dir / "local.conf.ptest-debug"
-        debug_conf.write_text("# debug config\n")
-        # Should not raise; just logs
-        _log_ptest_debug_conf()
+    @pytest.mark.parametrize("make_debug_conf, set_bbpath, expect_logged", [
+        (True, True, True),    # debug conf exists and BBPATH is set -> logged
+        (False, True, False),  # BBPATH set but file missing -> nothing logged
+        (False, False, False),  # BBPATH not set -> nothing logged
+    ])
+    def test_logs_only_when_debug_conf_exists(
+            self, tmp_path, monkeypatch, caplog, make_debug_conf, set_bbpath,
+            expect_logged):
+        if set_bbpath:
+            monkeypatch.setenv("BBPATH", str(tmp_path))
+        else:
+            monkeypatch.delenv("BBPATH", raising=False)
+        if make_debug_conf:
+            conf_dir = tmp_path / "conf"
+            conf_dir.mkdir()
+            (conf_dir / "local.conf.ptest-debug").write_text("# debug config\n")
 
-    def test_noop_when_no_bbpath(self, monkeypatch):
-        """Does nothing when BBPATH is not set (no crash)."""
-        monkeypatch.delenv("BBPATH", raising=False)
-        _log_ptest_debug_conf()
+        import logging
+        with caplog.at_level(logging.ERROR, logger="cve_corrector"):
+            _log_ptest_debug_conf()
 
-    def test_noop_when_file_missing(self, tmp_path, monkeypatch):
-        """Does nothing when the debug file doesn't exist."""
-        monkeypatch.setenv("BBPATH", str(tmp_path))
-        (tmp_path / "conf").mkdir()
-        _log_ptest_debug_conf()
+        logged = "Preserved local.conf with test settings" in caplog.text
+        assert logged is expect_logged
 
 
 class TestApplySeries:

@@ -246,8 +246,7 @@ def test_print_summary_reports_cross_judge_disagreement(capsys):
     assert 'judge-y=opus closer to reference' in out
 
 
-def test_the_chart_renders(tmp_path):
-    pytest.importorskip('matplotlib')
+def _render_comparison(tmp_path):
     per_judge = {
         'judge-x': {
             'CVE-1': {'judgment_a': 'identical', 'judgment_b': 'meaningful',
@@ -260,6 +259,51 @@ def test_the_chart_renders(tmp_path):
     }
     out = tmp_path / 'comparison.png'
     plot_comparison(per_judge, 'qwen', 'opus-5.5', 'Model comparison', out)
+    return out
+
+
+def _render_majority(tmp_path):
+    combined = {
+        'CVE-1': {'judgment_a': 'identical', 'judgment_b': 'meaningful', 'n_judges': 3},
+        'CVE-2': {'judgment_a': 'stylistic', 'judgment_b': 'comment-only', 'n_judges': 3},
+        'CVE-3': {'judgment_a': 'meaningful', 'judgment_b': 'identical', 'n_judges': 3},
+    }
+    out = tmp_path / 'majority.png'
+    plot_majority_comparison(combined, 'qwen', 'opus-5.5', 3, 'Model comparison', out)
+    return out
+
+
+def _render_majority_no_duplicate_categories(tmp_path):
+    # Regression case: with only two CVEs, a bucketing bug used to draw the
+    # same verdict category twice in the legend.
+    combined = {
+        'CVE-1': {'judgment_a': 'identical', 'judgment_b': 'meaningful', 'n_judges': 3},
+        'CVE-2': {'judgment_a': 'stylistic', 'judgment_b': 'comment-only', 'n_judges': 3},
+    }
+    out = tmp_path / 'dedup.png'
+    plot_majority_comparison(combined, 'qwen', 'opus-5.5', 3, 'Model comparison', out)
+    return out
+
+
+def _render_detailed_majority(tmp_path):
+    # by_group=False and a failed-to-generate verdict exercise the detailed
+    # (ungrouped) rendering path.
+    combined = {
+        'CVE-1': {'judgment_a': 'identical', 'judgment_b': 'meaningful', 'n_judges': 3},
+        'CVE-2': {'judgment_a': FAILED_TO_GENERATE, 'judgment_b': 'comment-only', 'n_judges': 3},
+    }
+    out = tmp_path / 'detailed.png'
+    plot_majority_comparison(combined, 'qwen', 'opus-5.5', 3, None, out, by_group=False)
+    return out
+
+
+@pytest.mark.parametrize('render', [
+    _render_comparison, _render_majority, _render_majority_no_duplicate_categories,
+    _render_detailed_majority,
+], ids=['comparison', 'majority', 'majority_no_duplicate_categories', 'detailed_majority'])
+def test_chart_renders(tmp_path, render):
+    pytest.importorskip('matplotlib')
+    out = render(tmp_path)
     assert out.stat().st_size > 0
 
 
@@ -358,18 +402,6 @@ def test_print_majority_summary_reports_win_tie_loss(capsys):
     assert '(n=2)' in out
 
 
-def test_the_majority_chart_renders(tmp_path):
-    pytest.importorskip('matplotlib')
-    combined = {
-        'CVE-1': {'judgment_a': 'identical', 'judgment_b': 'meaningful', 'n_judges': 3},
-        'CVE-2': {'judgment_a': 'stylistic', 'judgment_b': 'comment-only', 'n_judges': 3},
-        'CVE-3': {'judgment_a': 'meaningful', 'judgment_b': 'identical', 'n_judges': 3},
-    }
-    out = tmp_path / 'majority.png'
-    plot_majority_comparison(combined, 'qwen', 'opus-5.5', 3, 'Model comparison', out)
-    assert out.stat().st_size > 0
-
-
 class TestVerdictsPresent:
     def test_known_verdicts_in_fixed_display_order(self):
         counts = {'meaningful': 1, 'identical': 2}
@@ -390,28 +422,6 @@ class TestVerdictsPresent:
     def test_unknown_verdicts_follow_known_ones_sorted(self):
         assert verdicts_present({'identical': 1, 'zzz-unknown': 1, 'aaa-unknown': 1}) == [
             'identical', 'aaa-unknown', 'zzz-unknown']
-
-
-def test_the_majority_chart_renders_with_no_duplicate_categories(tmp_path):
-    pytest.importorskip('matplotlib')
-    combined = {
-        'CVE-1': {'judgment_a': 'identical', 'judgment_b': 'meaningful', 'n_judges': 3},
-        'CVE-2': {'judgment_a': 'stylistic', 'judgment_b': 'comment-only', 'n_judges': 3},
-    }
-    out = tmp_path / 'dedup.png'
-    plot_majority_comparison(combined, 'qwen', 'opus-5.5', 3, 'Model comparison', out)
-    assert out.stat().st_size > 0
-
-
-def test_the_detailed_majority_chart_renders(tmp_path):
-    pytest.importorskip('matplotlib')
-    combined = {
-        'CVE-1': {'judgment_a': 'identical', 'judgment_b': 'meaningful', 'n_judges': 3},
-        'CVE-2': {'judgment_a': FAILED_TO_GENERATE, 'judgment_b': 'comment-only', 'n_judges': 3},
-    }
-    out = tmp_path / 'detailed.png'
-    plot_majority_comparison(combined, 'qwen', 'opus-5.5', 3, None, out, by_group=False)
-    assert out.stat().st_size > 0
 
 
 class TestResolvedAndInherited:

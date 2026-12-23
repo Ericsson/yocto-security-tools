@@ -40,33 +40,17 @@ import textwrap
 from collections import Counter
 from pathlib import Path
 
-GROUP_EQUIVALENT = 'equivalent to the reference'
-GROUP_DIVERGENT = 'meaningfully different'
-GROUP_NOT_COMPARABLE = 'no comparable patch'
-GROUP_OTHER = 'other / unrecognised verdict'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# Matches the OUTCOME_COLORS semantics in plot_benchmark_results.py (also
-# Okabe-Ito) so the same verdict reads as the same color across both tools:
-# equivalent -> green, meaningfully different -> orange, not comparable ->
-# the no-patch blue, with gray reserved for a verdict neither tool knows.
-GROUP_COLORS = {
-    GROUP_EQUIVALENT: '#009E73',
-    GROUP_DIVERGENT: '#E69F00',
-    GROUP_NOT_COMPARABLE: '#56B4E9',
-    GROUP_OTHER: '#999999',
-}
-
-# Judgment -> (group, label), in the order the bars are drawn.
-VERDICTS = {
-    'identical': (GROUP_EQUIVALENT, 'identical to the reference'),
-    'stylistic': (GROUP_EQUIVALENT, 'stylistic difference only'),
-    'comment-only': (GROUP_EQUIVALENT, 'comment-only difference'),
-    'structural-only': (GROUP_EQUIVALENT, 'only the touched files differ'),
-    'meaningful': (GROUP_DIVERGENT, 'meaningful difference'),
-    'no-patch': (GROUP_NOT_COMPARABLE, 'no patch committed'),
-    'no-reference': (GROUP_NOT_COMPARABLE, 'no reference patch'),
-    'file-mismatch': (GROUP_NOT_COMPARABLE, 'no files in common'),
-}
+from _plot_common import (  # noqa: E402,F401
+    GROUP_COLORS,
+    GROUP_DIVERGENT,
+    GROUP_EQUIVALENT,
+    GROUP_NOT_COMPARABLE,
+    GROUP_OTHER,
+    VERDICTS,
+    require_matplotlib,
+)
 
 
 def read_verdicts(path: Path) -> list[str]:
@@ -186,14 +170,7 @@ def main() -> None:
                         help='Chart title')
     args = parser.parse_args()
 
-    try:
-        import matplotlib  # noqa: F401
-    except ImportError:
-        print('error: matplotlib is required for this script but is not installed.\n'
-              'This is a standalone dev tool; matplotlib is intentionally not a runtime\n'
-              'dependency of yocto-security-tools. Install it with:\n\n'
-              '    pip install matplotlib\n', file=sys.stderr)
-        raise SystemExit(1) from None
+    require_matplotlib()
 
     bars = ordered_bars(read_verdicts(args.judge_csv))
     print_summary(bars)

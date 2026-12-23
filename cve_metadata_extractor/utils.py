@@ -31,11 +31,10 @@ def normalize_component_name(name):
 
 def load_pr_cache():
     '''Load PR cache from file'''
-    global PR_CACHE  # pylint: disable=global-statement
     from shared.json_cache import cache_load
     data = cache_load(PR_CACHE_FILE)
     if data:
-        PR_CACHE = data
+        PR_CACHE.update(data)
         print(f"Loaded {len(PR_CACHE)} cached GitHub PRs")
 
 
@@ -45,33 +44,25 @@ def save_pr_cache():
     cache_dump(PR_CACHE, PR_CACHE_FILE)
 
 
+def _merge_by(items, key):
+    '''Deduplicate dicts by `key`, merging their `source` into `sources`.'''
+    seen = {}
+    for item in items:
+        dedup_key = item[key]
+        if dedup_key not in seen:
+            seen[dedup_key] = dict(item, sources=[item['source']])
+        elif item['source'] not in seen[dedup_key]['sources']:
+            seen[dedup_key]['sources'].append(item['source'])
+    merged = []
+    for item in seen.values():
+        item['source'] = ', '.join(sorted(item.pop('sources')))
+        merged.append(item)
+    return merged
+
+
 def deduplicate_metadata(hashes, patches):
     '''Remove duplicate hashes and patches, merging sources'''
-    seen_hashes = {}
-    for h in hashes:
-        key = h['hash']
-        if key not in seen_hashes:
-            seen_hashes[key] = dict(h, sources=[h['source']])
-        elif h['source'] not in seen_hashes[key]['sources']:
-            seen_hashes[key]['sources'].append(h['source'])
-    unique_hashes = []
-    for h in seen_hashes.values():
-        h['source'] = ', '.join(sorted(h.pop('sources')))
-        unique_hashes.append(h)
-
-    seen_patches = {}
-    for p in patches:
-        key = p['url']
-        if key not in seen_patches:
-            seen_patches[key] = dict(p, sources=[p['source']])
-        elif p['source'] not in seen_patches[key]['sources']:
-            seen_patches[key]['sources'].append(p['source'])
-    unique_patches = []
-    for p in seen_patches.values():
-        p['source'] = ', '.join(sorted(p.pop('sources')))
-        unique_patches.append(p)
-
-    return unique_hashes, unique_patches
+    return _merge_by(hashes, 'hash'), _merge_by(patches, 'url')
 
 
 def merge_references(refs):

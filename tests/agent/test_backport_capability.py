@@ -12,7 +12,9 @@ import pytest
 
 from cve_agent import get_agent_dir
 from cve_agent.artifacts import RunArtifacts
-from cve_agent.backport_capability import (
+from cve_agent.result import SecurityStatus
+
+from .backport_capability import (
     CapabilityCase,
     CapabilityEvidence,
     CapabilityExpectation,
@@ -20,8 +22,6 @@ from cve_agent.backport_capability import (
     evaluate_capability_attempt,
     qualify_capability_model,
 )
-from cve_agent.result import SecurityStatus
-
 from .backport_capability_support import (
     builtin_live_cases,
     prepare_capability_case,

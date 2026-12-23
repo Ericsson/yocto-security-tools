@@ -44,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _plot_common import parse_name_path_arg  # noqa: E402
 from plot_corrector_results import (  # noqa: E402
     DISPLAY_ORDER,
     FAMILY_COLORS,
@@ -67,12 +68,7 @@ def parse_model_arg(spec: str) -> tuple[str, Path]:
     Raises:
         SystemExit: If the spec has no ``=`` or no model name.
     """
-    if '=' not in spec:
-        raise SystemExit(f"error: '{spec}' is not name=results_dir")
-    name, _, raw_path = spec.partition('=')
-    if not name:
-        raise SystemExit(f"error: '{spec}' has no model name before '='")
-    return name, Path(raw_path)
+    return parse_name_path_arg(spec, 'name=results_dir')
 
 
 def load_family_counts(results_dir: Path, mode: str | None,

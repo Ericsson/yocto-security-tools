@@ -4,7 +4,7 @@
 
 | Package | Version Constraint | Purpose | Used By |
 |---------|-------------------|---------|---------|
-| `requests` | ≥2.28, <3 | HTTP client for CVE source APIs | cve_metadata_extractor (OSV, Ubuntu, Debian snapshot, GitHub PR) |
+| `requests` | ≥2.33.0, <3 | HTTP client for CVE source APIs | cve_metadata_extractor (OSV, Debian snapshot, GitHub PR) |
 | `packaging` | ≥23.0, <27 | PEP 440 version parsing and comparison | cve_corrector (tag matching via `Version` class) |
 
 **Design principle**: Only two runtime dependencies. The project intentionally avoids adding more — standard library is preferred for anything achievable without external packages.
@@ -14,7 +14,7 @@
 | Package | Version Constraint | Purpose |
 |---------|-------------------|---------|
 | `pytest` | ≥7.0, <10 | Test framework |
-| `pytest-cov` | ≥4.0, <8 | Coverage reporting (threshold: 75%) |
+| `pytest-cov` | ≥4.0, <8 | Coverage reporting (threshold: 65%) |
 | `mypy` | ≥1.8, <3 | Static type checking |
 | `ruff` | ≥0.4, <1 | Linting and formatting |
 | `types-requests` | (latest) | Type stubs for mypy (via pre-commit) |
@@ -23,7 +23,7 @@
 
 | Tool | Required By | Purpose |
 |------|-------------|---------|
-| Python 3.9+ | all | Runtime |
+| Python 3.11+ | all | Runtime |
 | Git | all | Repository operations, cherry-pick, blame |
 | devtool | cve_corrector, cve_agent | Yocto recipe workspace management |
 | bitbake | cve_corrector, cve_agent | Build system (via `BBPATH` env) |
@@ -35,7 +35,6 @@
 |---------|-----|---------|------|
 | GitHub API | api.github.com | extractor (PR commits) | `GITHUB_TOKEN` |
 | OSV API | api.osv.dev | extractor | None |
-| Ubuntu Security API | ubuntu.com | extractor — **deprecated, disabled by default**; opt in with `--ubuntu-api` | None |
 | Debian Snapshot | snapshot.debian.org | extractor | None |
 | OE Mailing List | (configurable) | extractor | `OPENEMBEDDED_TOKEN` |
 
@@ -55,7 +54,7 @@ Cloned locally to `data_dir()/repos/` or shared XDG data locations:
 ```mermaid
 graph TD
     subgraph "Python Packages"
-        requests["requests ≥2.28"]
+        requests["requests ≥2.33"]
         packaging["packaging ≥23.0"]
     end
     subgraph "System Tools"
@@ -86,9 +85,9 @@ graph TD
 
 | Constraint | Reason |
 |-----------|--------|
-| `requests>=2.28,<3` | 2.28 introduced `json` param improvements; <3 avoids breaking API changes |
+| `requests>=2.33.0,<3` | Minimum pinned in `pyproject.toml`; <3 avoids breaking API changes |
 | `packaging>=23.0,<27` | 23.0 dropped legacy version parsing; upper bound for stability |
-| `python>=3.10` | Uses `dict` union operator, `str.removeprefix()`, and other 3.10+ syntax; note `[tool.ruff] target-version = "py39"` is a stale setting not yet aligned with `requires-python` |
+| `python>=3.11` | Uses `dict` union operator, `str.removeprefix()`, and other 3.11+ syntax; `[tool.ruff] target-version` is `py311`, aligned with `requires-python` |
 
 ## Build System
 
@@ -102,12 +101,13 @@ Build configuration is entirely in `pyproject.toml` — no `setup.py` or `setup.
 
 | Hook | Source | Version |
 |------|--------|---------|
-| ruff (lint + format) | `astral-sh/ruff-pre-commit` | v0.15.14 |
-| mypy | `pre-commit/mirrors-mypy` | v2.1.0 |
+| ruff (lint + format) | `astral-sh/ruff-pre-commit` | v0.17.6 |
+| mypy | `pre-commit/mirrors-mypy` | v2.1.0 (checks all five packages, including `cve_oe_backport`) |
+| gitleaks, shellcheck, pylint, end-of-file-fixer, trailing-whitespace | upstream hook repos | see `.pre-commit-config.yaml` |
 
 ## CI Matrix
 
-GitHub Actions runs on `ubuntu-latest` across Python 3.10, 3.11, 3.12, 3.13, 3.14 (required, `fail-fast: false`), plus 3.15-dev as an experimental `continue-on-error` job, with:
+GitHub Actions runs on `ubuntu-latest` across Python 3.11, 3.12, 3.13, 3.14, 3.15 (all required, `fail-fast: false`), with:
 1. `ruff check .`
-2. `mypy cve_agent cve_corrector cve_metadata_extractor shared`
+2. `mypy cve_agent cve_corrector cve_metadata_extractor cve_oe_backport shared`
 3. `pytest --cov --cov-report=term-missing` (coverage `fail_under = 65`)
