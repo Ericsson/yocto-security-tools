@@ -849,9 +849,8 @@ def _sum_csv_column(csv_path: str | Path, column: str) -> float:
 
 # Thresholds for bucketing how far a generated patch's line-count diverges
 # from the reference (human) patch, per compare_patches_detailed's
-# "Differences: N lines" output. Mirrors generate_differences_report.py's
-# categories so both reports agree on what counts as "minor" vs "moderate"
-# vs "major".
+# "Differences: N lines" output. These are the canonical minor/moderate/major
+# bucket boundaries, shared with the integration differences report.
 MINOR_DIFF_LINES_THRESHOLD = 10
 # A judge-diff bucket boundary, unrelated to score_tier's conflict/file
 # thresholds above -- this one sizes an already-clean model-vs-reference
