@@ -17,6 +17,7 @@ from pathlib import Path
 from shared import build_git_env
 from shared.git_runner import (
     force_checkout_branch,
+    has_in_progress_operation,  # noqa: F401  (re-exported for the backends)
     merge_diff_flags,
     run_capture,  # noqa: F401
     run_git_display,  # noqa: F401
@@ -75,23 +76,47 @@ def get_all_upstream_shas(cve_info: dict, workspace_path: Path) -> list[str]:
     return [hashes[0]] if hashes else []
 
 
-def has_in_progress_operation(workspace_path: Path) -> bool:
-    """Check whether a cherry-pick or merge is still mid-flight.
+def has_unmerged_paths(workspace_path: Path) -> bool:
+    """Check whether `git status --porcelain` reports any unmerged path.
 
-    Staging a conflicted file (`git add`) clears its U marker in `git status
-    --porcelain` output, but the operation itself isn't finalized until
-    `--continue` commits it. Both backends must treat this as unresolved even
-    when porcelain shows nothing outstanding, or a session that staged but
-    never continued looks identical to a genuinely finished one.
+    Shared by both AI backends' post-session resolution check. Conservatively
+    reports an unmerged path (``True``) if the status query itself fails,
+    since callers gating on "fully resolved" cannot otherwise tell "no
+    conflicts" apart from "git could not be queried".
 
     Args:
         workspace_path: Path to workspace.
 
     Returns:
-        True if CHERRY_PICK_HEAD or MERGE_HEAD is present under .git.
+        True if any status line has a ``U`` in either status column, or the
+        status query failed.
     """
-    git_dir = workspace_path / '.git'
-    return (git_dir / 'CHERRY_PICK_HEAD').exists() or (git_dir / 'MERGE_HEAD').exists()
+    result = run_capture(['git', 'status', '--porcelain'], cwd=workspace_path)
+    if result.returncode != 0:
+        return True
+    return any(
+        line and len(line) >= 2 and (line[0] == 'U' or line[1] == 'U')
+        for line in result.stdout.splitlines()
+    )
+
+
+def check_resolution(workspace_path: Path) -> bool:
+    """Check whether a session's conflict/merge is fully resolved.
+
+    Shared by both AI backends' post-session verification: a cherry-pick or
+    merge that is still in progress (staged but never ``--continue``d) must
+    not be mistaken for a genuinely finished one, even though staging a
+    conflicted file clears its ``U`` marker from porcelain output.
+
+    Args:
+        workspace_path: Path to workspace.
+
+    Returns:
+        True if resolved: no in-progress operation and no unmerged paths.
+    """
+    if has_in_progress_operation(workspace_path):
+        return False
+    return not has_unmerged_paths(workspace_path)
 
 
 def get_changed_files(git_args: list[str], cwd: Path) -> set[str]:
@@ -311,6 +336,23 @@ def warn_if_hooks_disabled(workspace_path: Path) -> bool:
     return False
 
 
+def _hook_paths(workspace_path: Path, name: str) -> tuple[Path, Path, Path]:
+    """Return ``(hooks_dir, hook_path, backup_path)`` for a named git hook."""
+    hooks_dir = workspace_path / '.git' / 'hooks'
+    return hooks_dir, hooks_dir / name, hooks_dir / f'{name}.bak'
+
+
+def _remove_hook(hook_path: Path, backup_path: Path, *extra: Path) -> None:
+    """Remove an installed hook (and any extra data files it wrote), restoring the backup."""
+    if hook_path.exists():
+        hook_path.unlink()
+    for path in extra:
+        if path.exists():
+            path.unlink()
+    if backup_path.exists():
+        backup_path.rename(hook_path)
+
+
 def install_scope_hook(workspace_path: Path, allowed: set[str]) -> None:
     """Install a git pre-commit hook that rejects unauthorized files.
 
@@ -321,10 +363,8 @@ def install_scope_hook(workspace_path: Path, allowed: set[str]) -> None:
         workspace_path: Path to workspace.
         allowed: Set of file paths allowed to be committed.
     """
-    hooks_dir = workspace_path / '.git' / 'hooks'
+    hooks_dir, hook_path, backup_path = _hook_paths(workspace_path, 'pre-commit')
     hooks_dir.mkdir(parents=True, exist_ok=True)
-    hook_path = hooks_dir / 'pre-commit'
-    backup_path = hooks_dir / 'pre-commit.bak'
 
     _backup_existing_hook(hook_path, backup_path)
 
@@ -356,17 +396,8 @@ def remove_scope_hook(workspace_path: Path) -> None:
     Args:
         workspace_path: Path to workspace.
     """
-    hooks_dir = workspace_path / '.git' / 'hooks'
-    hook_path = hooks_dir / 'pre-commit'
-    backup_path = hooks_dir / 'pre-commit.bak'
-
-    if hook_path.exists():
-        hook_path.unlink()
-    allowed_file = hooks_dir / 'cve-agent-allowed-files'
-    if allowed_file.exists():
-        allowed_file.unlink()
-    if backup_path.exists():
-        backup_path.rename(hook_path)
+    hooks_dir, hook_path, backup_path = _hook_paths(workspace_path, 'pre-commit')
+    _remove_hook(hook_path, backup_path, hooks_dir / 'cve-agent-allowed-files')
 
 
 # --- Commit-note budget enforcement ---
@@ -395,10 +426,8 @@ def install_notes_hook(workspace_path: Path) -> None:
     Args:
         workspace_path: Path to workspace.
     """
-    hooks_dir = workspace_path / '.git' / 'hooks'
+    hooks_dir, hook_path, backup_path = _hook_paths(workspace_path, 'commit-msg')
     hooks_dir.mkdir(parents=True, exist_ok=True)
-    hook_path = hooks_dir / 'commit-msg'
-    backup_path = hooks_dir / 'commit-msg.bak'
 
     _backup_existing_hook(hook_path, backup_path)
 
@@ -431,14 +460,8 @@ def remove_notes_hook(workspace_path: Path) -> None:
     Args:
         workspace_path: Path to workspace.
     """
-    hooks_dir = workspace_path / '.git' / 'hooks'
-    hook_path = hooks_dir / 'commit-msg'
-    backup_path = hooks_dir / 'commit-msg.bak'
-
-    if hook_path.exists():
-        hook_path.unlink()
-    if backup_path.exists():
-        backup_path.rename(hook_path)
+    hooks_dir, hook_path, backup_path = _hook_paths(workspace_path, 'commit-msg')
+    _remove_hook(hook_path, backup_path)
 
 
 def revert_unauthorized_changes(workspace_path: Path,

@@ -34,7 +34,6 @@ from .artifacts import ArtifactError, RunArtifacts, current_run_artifacts
 from .backend import SessionResult, get_backend
 from .git import (
     compute_allowed_files,
-    expand_path_variants,
     get_all_upstream_shas,
     install_notes_hook,
     install_scope_hook,
@@ -56,31 +55,6 @@ from .handoff import (
 )
 from .openai_deadline import SessionDeadline
 from .openai_preflight import PreflightErrorCode, RepositoryPreflight
-
-
-def check_resolution_state(workspace_path: Path) -> bool:
-    """Check if the workspace has unresolved conflicts.
-
-    Returns:
-        True if no conflict markers remain, False otherwise.
-    """
-    if not workspace_path.exists():
-        return True
-    result = run_capture(
-        ['git', 'status', '--porcelain'], cwd=workspace_path
-    )
-    if result.returncode != 0:
-        return False
-    for line in result.stdout.splitlines():
-        if line and len(line) >= 2 and (line[0] == 'U' or line[1] == 'U'):
-            return False
-    return True
-
-
-# Path-variant expansion now lives in ``cve_agent.git`` so ``context.py`` and
-# the scope guard share one implementation. Kept as a module-level alias for
-# existing callers/tests that reference it here.
-_expand_path_variants = expand_path_variants
 
 
 def _ensure_cve_branch(workspace_path: Path, cve_id: str) -> None:
@@ -145,6 +119,54 @@ def _record_handoff_failure(
             handoff_failure_record(workspace_path, phase, error))
 
 
+def _preflight_failure(code: PreflightErrorCode) -> SessionResult:
+    """Build the FAILED/HOST_INITIALIZATION result for a preflight error."""
+    return SessionResult(
+        resolved=False,
+        duration=0.0,
+        failure_reason=f"Repository preflight failed: {code.value}",
+        outcome=ResultOutcome(
+            WorkflowStatus.FAILED,
+            BuildStatus.NOT_RUN,
+            SecurityStatus.NOT_EVALUATED,
+            FailureClass.HOST_INITIALIZATION,
+            code.value,
+        ),
+    )
+
+
+def _handoff_failure_result(
+    artifact_run: RunArtifacts | None, workspace_path: Path, phase: str,
+    handoff_error: HandoffError | ArtifactError, duration: float = 0.0,
+) -> SessionResult:
+    """Build the FAILED/CORRECTOR_HANDOFF result for a handoff error.
+
+    Classifies the error, persists diagnostics via ``_record_handoff_failure``,
+    and emits the ``corrector_handoff_failed`` event (falling back to
+    ``HANDOFF_TRANSCRIPT_FAILED`` if even the event write fails).
+    """
+    code = (handoff_error.code if isinstance(handoff_error, HandoffError)
+            else "HANDOFF_TRANSCRIPT_FAILED")
+    _record_handoff_failure(artifact_run, workspace_path, phase, handoff_error)
+    if artifact_run is not None:
+        try:
+            artifact_run.event("corrector_handoff_failed", failure_code=code)
+        except ArtifactError:
+            code = "HANDOFF_TRANSCRIPT_FAILED"
+    return SessionResult(
+        resolved=False,
+        duration=duration,
+        failure_reason=f"Corrector handoff failed: {code}",
+        outcome=ResultOutcome(
+            WorkflowStatus.FAILED,
+            BuildStatus.NOT_RUN,
+            SecurityStatus.NOT_EVALUATED,
+            FailureClass.CORRECTOR_HANDOFF,
+            code,
+        ),
+    )
+
+
 def guarded_session(context_file: Path, workspace_path: Path,
                     upstream_sha: str, cve_info: dict,
                     model: str = "claude-sonnet-5",
@@ -187,27 +209,8 @@ def guarded_session(context_file: Path, workspace_path: Path,
                                         if isinstance(changed_paths, list) else 0),
                 )
     except (HandoffError, ArtifactError) as handoff_error:
-        code = (handoff_error.code if isinstance(handoff_error, HandoffError)
-                else "HANDOFF_TRANSCRIPT_FAILED")
-        _record_handoff_failure(
+        return _handoff_failure_result(
             artifact_run, workspace_path, "validate", handoff_error)
-        if artifact_run is not None:
-            try:
-                artifact_run.event("corrector_handoff_failed", failure_code=code)
-            except ArtifactError:
-                code = "HANDOFF_TRANSCRIPT_FAILED"
-        return SessionResult(
-            resolved=False,
-            duration=0.0,
-            failure_reason=f"Corrector handoff failed: {code}",
-            outcome=ResultOutcome(
-                WorkflowStatus.FAILED,
-                BuildStatus.NOT_RUN,
-                SecurityStatus.NOT_EVALUATED,
-                FailureClass.CORRECTOR_HANDOFF,
-                code,
-            ),
-        )
 
     # Ensure the agent operates on the CVE branch — the source of truth that
     # cherry_pick_to_devtool transfers to the devtool branch. The corrector's
@@ -262,32 +265,10 @@ def guarded_session(context_file: Path, workspace_path: Path,
             )
         except ArtifactError:
             code = PreflightErrorCode.TRANSCRIPT_FAILED
-            return SessionResult(
-                resolved=False,
-                duration=0.0,
-                failure_reason=f"Repository preflight failed: {code.value}",
-                outcome=ResultOutcome(
-                    WorkflowStatus.FAILED,
-                    BuildStatus.NOT_RUN,
-                    SecurityStatus.NOT_EVALUATED,
-                    FailureClass.HOST_INITIALIZATION,
-                    code.value,
-                ),
-            )
+            return _preflight_failure(code)
     if not preflight.ok:
         code = preflight.error_code or PreflightErrorCode.BASELINE_CAPTURE_FAILED
-        return SessionResult(
-            resolved=False,
-            duration=0.0,
-            failure_reason=f"Repository preflight failed: {code.value}",
-            outcome=ResultOutcome(
-                WorkflowStatus.FAILED,
-                BuildStatus.NOT_RUN,
-                SecurityStatus.NOT_EVALUATED,
-                FailureClass.HOST_INITIALIZATION,
-                code.value,
-            ),
-        )
+        return _preflight_failure(code)
 
     # The allowed set is the hard scope boundary for the whole session. It
     # intentionally permits the agent to bring in an in-scope prerequisite
@@ -363,18 +344,7 @@ def guarded_session(context_file: Path, workspace_path: Path,
                     phase="consistency",
                     error_code=code.value,
                 )
-            result = SessionResult(
-                resolved=False,
-                duration=0.0,
-                failure_reason=f"Repository preflight failed: {code.value}",
-                outcome=ResultOutcome(
-                    WorkflowStatus.FAILED,
-                    BuildStatus.NOT_RUN,
-                    SecurityStatus.NOT_EVALUATED,
-                    FailureClass.HOST_INITIALIZATION,
-                    code.value,
-                ),
-            )
+            result = _preflight_failure(code)
         else:
             if artifact_run is not None:
                 artifact_run.event(
@@ -469,27 +439,9 @@ def guarded_session(context_file: Path, workspace_path: Path,
             # main(), losing the session's actual (unresolved) outcome and
             # producing an "unexpected_exception" result instead of a
             # normal failed/escalated one).
-            code = (handoff_error.code if isinstance(handoff_error, HandoffError)
-                    else "HANDOFF_TRANSCRIPT_FAILED")
-            _record_handoff_failure(
-                artifact_run, workspace_path, "refresh", handoff_error)
-            if artifact_run is not None:
-                try:
-                    artifact_run.event("corrector_handoff_failed", failure_code=code)
-                except ArtifactError:
-                    code = "HANDOFF_TRANSCRIPT_FAILED"
-            return SessionResult(
-                resolved=False,
-                duration=result.duration,
-                failure_reason=f"Corrector handoff failed: {code}",
-                outcome=ResultOutcome(
-                    WorkflowStatus.FAILED,
-                    BuildStatus.NOT_RUN,
-                    SecurityStatus.NOT_EVALUATED,
-                    FailureClass.CORRECTOR_HANDOFF,
-                    code,
-                ),
-            )
+            return _handoff_failure_result(
+                artifact_run, workspace_path, "refresh", handoff_error,
+                duration=result.duration)
         except BaseException as exc:
             cleanup_errors.append(exc)
 

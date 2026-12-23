@@ -17,10 +17,9 @@ import time
 from pathlib import Path
 
 from shared import build_git_env
-from shared.git_runner import run_capture
 
 from .backend import AIBackend, SessionResult, VerifyResult
-from .git import has_in_progress_operation
+from .git import check_resolution
 from .kiro_stream import KiroStreamRenderer
 from .metrics import parse_kiro_credits
 
@@ -112,7 +111,7 @@ class KiroBackend(AIBackend):
         # format) when kiro-cli offers it.
         renderer = (KiroStreamRenderer()
                     if not interactive and chat_supports("stream-json") else None)
-        cmd = self._build_kiro_cmd(prompt, agent_name=None, model=model,
+        cmd = self._build_kiro_cmd(prompt, model=model,
                                   interactive=interactive,
                                   stream_json=renderer is not None)
         logging.info("kiro-cli agent engine: %s", detect_engine(interactive))
@@ -247,8 +246,8 @@ class KiroBackend(AIBackend):
         return "".join(chunks)
 
     @staticmethod
-    def _build_kiro_cmd(prompt: str, agent_name: str | None, model: str,
-                        interactive: bool, stream_json: bool = False) -> list:
+    def _build_kiro_cmd(prompt: str, model: str, interactive: bool,
+                        stream_json: bool = False) -> list:
         """Build the plain (unwrapped) kiro-cli argv list.
 
         Tool trust is defined entirely in the agent config JSON
@@ -265,9 +264,8 @@ class KiroBackend(AIBackend):
         (``permissions``) forms, so either engine can run them. The engine is
         left to kiro-cli unless ``CVE_AGENT_KIRO_ENGINE=v2|v3`` pins it.
         """
-        if agent_name is None:
-            agent_name = ('yocto-cve-backport-interactive' if interactive
-                          else 'yocto-cve-backport')
+        agent_name = ('yocto-cve-backport-interactive' if interactive
+                      else 'yocto-cve-backport')
         cmd = ['kiro-cli', 'chat', '--agent', agent_name, '--model', model]
         engine = requested_engine()
         if engine:
@@ -327,16 +325,7 @@ class KiroBackend(AIBackend):
                 "-c", shlex.join(cmd)]
 
     def _check_resolution(self, workspace_path: Path) -> bool:
-        if has_in_progress_operation(workspace_path):
-            return False
-        result = run_capture(['git', 'status', '--porcelain'],
-                             cwd=workspace_path)
-        if result.returncode != 0:
-            return False
-        for line in result.stdout.splitlines():
-            if line and len(line) >= 2 and (line[0] == 'U' or line[1] == 'U'):
-                return False
-        return True
+        return check_resolution(workspace_path)
 
     def setup(self, **kwargs) -> None:
         from .setup import ensure_agents

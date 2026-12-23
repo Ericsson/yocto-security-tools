@@ -230,9 +230,9 @@ def test_malformed_events_never_raise():
 
 
 def test_stream_json_flag_only_for_headless_runs():
-    cmd = KiroBackend._build_kiro_cmd("p", None, "m", interactive=False, stream_json=True)
+    cmd = KiroBackend._build_kiro_cmd("p", "m", interactive=False, stream_json=True)
     assert cmd[-3:] == ["--output-format", "stream-json", "p"]
-    cmd = KiroBackend._build_kiro_cmd("p", None, "m", interactive=True, stream_json=True)
+    cmd = KiroBackend._build_kiro_cmd("p", "m", interactive=True, stream_json=True)
     assert "--output-format" not in cmd
 
 
