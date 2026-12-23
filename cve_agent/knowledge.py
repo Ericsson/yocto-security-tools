@@ -8,15 +8,15 @@ never auto-applied.
 """
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import fcntl
 import json
-import os
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from shared.atomic import atomic_write_text
 
 from . import DEFAULT_KNOWLEDGE_PATH
 from .git import get_changed_files, run_git_stdout
@@ -142,17 +142,7 @@ class KnowledgeBase:
 
     def _save_unlocked(self, patterns: list[dict]) -> None:
         """Save patterns atomically (caller must hold lock)."""
-        import tempfile
-        tmp_fd, tmp_path = tempfile.mkstemp(
-            dir=self.path.parent, prefix='.knowledge_tmp_', suffix='.json')
-        try:
-            with os.fdopen(tmp_fd, 'w', encoding='utf-8') as tmp_file:
-                json.dump(patterns, tmp_file, indent=2)
-            os.rename(tmp_path, self.path)
-        except Exception:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_path)
-            raise
+        atomic_write_text(self.path, json.dumps(patterns, indent=2))
 
 
 def create_pattern(conflict_type: str, recipe: str, file_pattern: str,
@@ -230,16 +220,13 @@ def _compute_similarity(entry: dict, recipe: str,
 
 
 def _dict_to_pattern(entry: dict) -> ResolutionPattern:
-    """Convert a dict to a ResolutionPattern, tolerating missing or extra keys."""
-    kwargs = {}
-    for f in dataclasses.fields(ResolutionPattern):
-        if f.name in entry:
-            kwargs[f.name] = entry[f.name]
-        elif f.default is not dataclasses.MISSING:
-            kwargs[f.name] = f.default
-        elif f.default_factory is not dataclasses.MISSING:  # type: ignore[misc]
-            kwargs[f.name] = f.default_factory()
-    return ResolutionPattern(**kwargs)
+    """Convert a dict to a ResolutionPattern, tolerating missing or extra keys.
+
+    Omitted fields fall back to the dataclass's own defaults/default_factory,
+    so there is no need to re-derive them here.
+    """
+    names = {f.name for f in dataclasses.fields(ResolutionPattern)}
+    return ResolutionPattern(**{k: v for k, v in entry.items() if k in names})
 
 
 # NOTE: Must be called BEFORE run_corrector(continue_mode=True) which may delete the workspace
