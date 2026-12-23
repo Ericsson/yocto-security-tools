@@ -94,8 +94,7 @@ def test_print_summary_reports_both_models(capsys):
     assert '=   8' in out
 
 
-def test_the_chart_renders(tmp_path):
-    pytest.importorskip('matplotlib')
+def _render_outcome(tmp_path):
     from collections import Counter
     counts_a = {FAMILY_DIRECT_SUCCESS: Counter({'IDENTICAL': 5}),
                FAMILY_AGENT_VERIFIED: Counter({'AGENT_RESOLVED': 2})}
@@ -104,11 +103,10 @@ def test_the_chart_renders(tmp_path):
     out = tmp_path / 'outcomes.png'
     plot_outcome_comparison(counts_a, counts_b, 'qwen', 'opus-5.5', 7, 12, False,
                             'Model outcomes', out)
-    assert out.stat().st_size > 0
+    return out
 
 
-def test_the_stacked_chart_renders(tmp_path):
-    pytest.importorskip('matplotlib')
+def _render_stacked(tmp_path):
     from collections import Counter
     counts_a = {FAMILY_DIRECT_SUCCESS: Counter({'IDENTICAL': 5}),
                FAMILY_AGENT_VERIFIED: Counter({'AGENT_RESOLVED': 2})}
@@ -117,17 +115,25 @@ def test_the_stacked_chart_renders(tmp_path):
     out = tmp_path / 'stacked.png'
     plot_stacked_comparison(counts_a, counts_b, 'qwen', 'opus-5.5', 7, 12, False,
                             'Model outcomes', out)
-    assert out.stat().st_size > 0
+    return out
 
 
-def test_the_stacked_chart_renders_with_fresh_only_caption(tmp_path):
-    pytest.importorskip('matplotlib')
+def _render_stacked_fresh_only_caption(tmp_path):
     from collections import Counter
     counts_a = {FAMILY_DIRECT_SUCCESS: Counter({'IDENTICAL': 5})}
     counts_b = {FAMILY_DIRECT_SUCCESS: Counter({'IDENTICAL': 8})}
     out = tmp_path / 'stacked_fresh.png'
     plot_stacked_comparison(counts_a, counts_b, 'qwen', 'opus-5.5', 5, 8, True,
                             None, out)
+    return out
+
+
+@pytest.mark.parametrize('render', [
+    _render_outcome, _render_stacked, _render_stacked_fresh_only_caption,
+], ids=['outcome', 'stacked', 'stacked_fresh_only_caption'])
+def test_chart_renders(tmp_path, render):
+    pytest.importorskip('matplotlib')
+    out = render(tmp_path)
     assert out.stat().st_size > 0
 
 
