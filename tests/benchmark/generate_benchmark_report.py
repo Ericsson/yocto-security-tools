@@ -7,8 +7,8 @@ Reads agent_results.csv and judge_results.csv from a results directory,
 joins them on (cve_id, model), and produces markdown with a per-model
 summary, a per-tier bucket distribution, and a meaningful-vs-stylistic split
 for the judged (minor/moderate/major/partial) subset. Bucket names/thresholds
-mirror tests/integration/generate_differences_report.py rather than restating
-them.
+mirror the ones defined in tests/benchmark/bench_lib.py rather than
+restating them.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from tests.benchmark.bench_lib import (  # noqa: E402
     JUDGEABLE_BUCKETS,
 )
 
-# Same bucket set generate_differences_report.py classifies diffs into, plus
+# Same bucket set bench_lib.classify_diff_bucket classifies diffs into, plus
 # 'partial' (fileset overlap, judged on the shared files — see
 # bench_lib.scope_diff_to_common_files).
 DIFF_BUCKETS = ("identical", "minor", "moderate", "major", "partial", "file-mismatch")
