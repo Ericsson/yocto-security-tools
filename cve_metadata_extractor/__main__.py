@@ -21,7 +21,6 @@ from . import cvelistv5 as _cvelistv5  # noqa: F401
 from . import debian as _debian  # noqa: F401
 from . import load_pr_cache, process_cve
 from . import osv as _osv  # noqa: F401
-from . import ubuntu as _ubuntu  # noqa: F401
 from . import uct as _uct  # noqa: F401
 from .config import load_config
 from .sources import SOURCE_REGISTRY
@@ -120,14 +119,6 @@ def parse_arguments(cfg):
                        help='Disable NVD')
     source_group.add_argument('--no-osv', action='store_true',
                        help='Disable OSV')
-    source_group.add_argument('--no-ubuntu', action='store_true',
-                       help='Deprecated, no-op: Ubuntu API source is now '
-                            'disabled by default. Use --ubuntu-api to '
-                            're-enable it.')
-    source_group.add_argument('--ubuntu-api', action='store_true',
-                       help='Enable the deprecated Ubuntu Security API '
-                            'source (rate-limited; superseded by the '
-                            'Ubuntu CVE Tracker source, enabled by default)')
     source_group.add_argument('--no-uct', action='store_true',
                        help='Disable Ubuntu CVE Tracker source')
 
@@ -155,7 +146,7 @@ def parse_arguments(cfg):
     _builtin_flags = {
         '--debian-tracker-dir', '--no-debian', '--download-patches',
         '--debian-release', '--cvelistv5-dir', '--no-cvelistv5',
-        '--nvd-dir', '--no-nvd', '--no-osv', '--no-ubuntu', '--ubuntu-api',
+        '--nvd-dir', '--no-nvd', '--no-osv',
         '--no-uct', '--uct-dir',
     }
     plugin_group = None
@@ -429,12 +420,6 @@ def main():
 
     logging.basicConfig(format='[%(filename)s:%(lineno)d] %(message)s',
                        level=logging.INFO)
-
-    if args.no_ubuntu:
-        logging.warning(
-            '--no-ubuntu is deprecated and no longer needed: the Ubuntu '
-            'Security API source is disabled by default. Use --ubuntu-api '
-            'to re-enable it.')
 
     # Check if at least one input source is provided (built-in or plugin)
     has_builtin_input = any([args.cve_id, args.yocto_summary,
