@@ -42,6 +42,7 @@ class AIBackend:
                       environ: Mapping[str, str] | None = None) -> str: ...
     def tool_preamble(self) -> str: ...
     def assembled_instructions(self) -> str: ...
+    def verify(self) -> VerifyResult: ...   # used by --verify-backend; defaults to is_available()
 ```
 
 **Registration**: `register_backend(MyBackend())`
@@ -52,9 +53,17 @@ class AIBackend:
 class SessionResult:
     resolved: bool
     duration: float
-    transcript_path: Optional[Path] = None
+    transcript_path: Path | None = None
     failure_reason: str = ""
+    credits: float | None = None        # backend-reported cost, if parseable
+    credits_unit: str | None = None
+    outcome: ResultOutcome | None = None  # typed outcome (cve_agent/result.py)
 ```
+
+Backend selectors: `kiro`, `claude`, `openai`, or `openai-<profile>` (reserved
+namespace, resolved by `resolve_backend_selector()`). A named profile loads
+`openai-<profile>.cfg` from the repository `etc/` directory or from an absolute
+`CVE_AGENT_OPENAI_CONFIG_DIR` (see `openai_profile.py`, `docs/openai-compatible-backend.md`).
 
 `assembled_instructions()` always prepends one backend-specific tool preamble
 to the packaged backend-neutral instructions. It does not consume the stable
@@ -67,9 +76,11 @@ function schemas from the same `TOOL_CONTRACTS` used by
 `FileToolRuntime.dispatch()`. Available tools are:
 
 - `list_directory`
-- `read_file`
+- `read_file`, `read_file_range` (exact numbered lines plus the file SHA-256)
 - `search_text` (literal search over an explicit path list)
 - `replace_in_file`
+- `replace_lines` (line-range replace guarded by the current file SHA-256)
+- `apply_patch_hunks`
 - `write_file` (`create_only` or `replace_only`)
 - `delete_file`
 
@@ -85,13 +96,15 @@ contracts with the closed Git contracts used by `GitToolRuntime.dispatch()`.
 The Git tools are:
 
 - inspection: `git_status`, `git_diff`, `git_show`, `git_log`,
-  `git_unmerged_files`, and `git_submodule_status`;
+  `git_unmerged_files`, `git_conflict_regions`, and `git_submodule_status`;
 - exact-path mutation: `git_stage`, `git_unstage`, `git_remove`, and
   `git_restore_conflict`;
 - commit recording: `git_commit(paths, message)` and
   `git_amend(paths, message_mode, message?)`;
 - lifecycle: `git_cherry_pick_start`, `git_cherry_pick_continue`,
-  `git_cherry_pick_abort`, and `git_cherry_pick_skip`.
+  `git_cherry_pick_abort`, and `git_cherry_pick_skip`;
+- recovery: `revert_to_baseline` discards typed-tool file changes so a
+  `needs_human`/`not_applicable` finish can pass the clean-worktree check.
 
 The dispatcher has no generic `git`, command, flags, config, environment,
 executable, hook, shell, or pathspec field. Revisions resolve to immutable
@@ -106,8 +119,10 @@ Messages are byte-bounded and never become model-controlled Git options.
 `cve_agent.openai_host_tools.complete_openai_tool_schemas()` adds two closed
 host operations to the file and Git contracts:
 
-- `build_recipe` takes no arguments. Host code validates/derives the recipe
-  and executes exactly `devtool build <recipe>` in the workspace.
+- `build_recipe` takes one optional boolean, `clean`. Host code validates/derives
+  the recipe and executes exactly `devtool build <recipe>` (or `devtool build -c`
+  when `clean=true`, allowed once per session and only to recover from a missing
+  generated-file failure) in the workspace.
 - `finish` accepts `status` from `done`, `not_applicable`, or `needs_human`, a
   bounded reason, and an optional bounded `done` summary. Host checks decide
   whether the result becomes terminal.
@@ -205,52 +220,81 @@ requires the separate insecure-transport opt-in.
 
 ## CLI Interfaces
 
+Flag lists below were taken from each tool's `--help`; run it for exact
+defaults and wording.
+
 ### cve-metadata-extractor
 
 ```
 cve-metadata-extractor [OPTIONS]
 
-Input (one required):
-  --yocto-summary FILE    Yocto cve-summary.json
-  --cve-id CVE-XXXX-YYYY  One or more CVE IDs
+Input (at least one required):
+  --yocto-summary FILE        Yocto cve-summary.json or sbom-cve-check output
+  --cve-id ID [ID ...]        One or more CVE IDs
+  --cve-component-name N      Component name (with --cve-id)
+  --cve-component-version V   Component version (with --cve-id)
+  --historical                Include backported-patch CVEs
 
-Options:
-  --output FILE           Output path (default: stdout)
-  --checkpoint-interval S Periodic save interval; 0 disables (default: 60)
-  --cve-component-name N  Override component name deduction
-  --check-oe              Check if already fixed in OE branches
-  --no-debian / --no-osv / --no-cvelistv5
-                          Disable specific sources
-  --no-uct                Disable the local Ubuntu CVE Tracker clone (default source; on by default)
-  --config FILE           Override config.json path
+Output:
+  --output FILE               Output JSON (default: cve-metadata.json)
+  --cache DIR                 Cache directory (default: XDG cache)/cves
+  --refresh                   Skip cache, fetch fresh data
+  --download-patches          Download .patch files, extract Debian source patches
+  --reprocess-missing-series  Re-fetch PR/issue data for CVEs lacking series
+  --reprocess-existing        Re-run all enabled sources for CVEs already in
+                              --output and merge additively (no input needed)
+  --checkpoint-interval S     Periodic save interval; 0 disables (default: 60)
+
+OpenEmbedded:
+  --check-oe                  Check fix status in OE branches
+  --oe-branch B               Branch to check (default: scarthgap)
+  --check-lts-collab          With --check-oe, also search meta-lts-collab
+  --oe-token T                or OPENEMBEDDED_TOKEN
+  --repo-dir DIR              Git repositories directory
+
+Sources (disable with --no-*):
+  --no-debian --no-cvelistv5 --no-nvd --no-osv --no-uct
+  --debian-tracker-dir / --debian-release / --cvelistv5-dir /
+  --nvd-dir (NVD is off unless a directory is given) / --uct-dir
+
+Plugin sources (flags come from extra/ plugins when present; may be absent):
+  --bdba-url/--bdba-token, --blackduck-url/--blackduck-api-token,
+  --cve-ndjson, --security-bulletin-url
 ```
+
+Config file override is via `CVE_EXTRACTOR_CONFIG` (there is no `--config` flag).
 
 ### cve-corrector
 
 ```
 cve-corrector [OPTIONS]
 
-Required:
-  --cve-id CVE-XXXX-YYYY  CVE to fix
-  --cve-info FILE         Path to cve-metadata.json
+Input:
+  --cve-id ID, --cve-info FILE
+  --fix-url URL           Repeatable. One URL = one fix; two or more form one
+                          ordered dependent series, all must apply
+  --recipe NAME           Required with --fix-url without --cve-info
+  --skip-source SOURCE    Repeatable; ignore fix commits from this source
+  --mainline-parent N     1-based parent for a selected merge fix commit
 
-Options:
-  --recipe NAME           Override recipe name deduction
-  --mirror-dir DIR        Local git mirror directory
-  --meta-layer DIR        Target meta-layer for commit
-  --fix-url URL           Repeatable. One URL = one fix commit/PR; two or
-                          more URLs form one ordered, dependent chain (all
-                          must apply, in the given order, or the run stops
-                          at the first conflict)
-  --skip-build            Skip build verification step
-  --skip-ptest            Skip ptest step
-  --bbappend              Use bbappend instead of modifying recipe
-  --dry-run               Show what would be done without executing
-  --continue              Resume from saved state (after conflict resolution)
-  --sign-off              Add Signed-off-by trailer (default: off). On
-                          --continue, omitting it preserves the choice made
-                          on the original run; passing it again overrides
-  --verbose               Enable debug logging
+Workflow mode:
+  --continue              Resume after manual conflict resolution
+  --edit                  Stop after applying the patch for manual edits
+  --manual                Set up environment only
+  --dry-run               Validate inputs, change nothing
+  --mark-not-applicable R Write CVE_STATUS entry instead of patching
+
+Output:
+  --meta-layer DIR, --bbappend, --bbappend-dir DIR
+
+Build control:
+  --skip-build, --skip-ptest, --skip-cve-applicability, --clean
+
+Environment:
+  --mirror-dir DIR, --premirror URL, -y/--yes
+  --sign-off              Add Signed-off-by (default off; preserved on --continue
+                          unless passed again)
+  -v/--verbose
 ```
 
 ### cve-agent
@@ -258,51 +302,54 @@ Options:
 ```
 cve-agent [OPTIONS]
 
-Input (one required):
-  --cve-id CVE-XXXX-YYYY  Single CVE
-  --cve-list FILE         Text file with one CVE per line
+Input (exactly one of):
+  --cve-id ID | --cve-list FILE | --verify-backend
+Other input:
+  --cve-info FILE, --fix-url URL (repeatable), --recipe NAME,
+  --mainline-parent N, --skip-source SOURCE (repeatable)
 
-Required:
-  --cve-info FILE         Path to cve-metadata.json
+AI session:
+  --backend NAME          kiro (default), claude, openai, or openai-<profile>
+  --model NAME            kiro/claude default: claude-sonnet-5; openai needs
+                          --model or CVE_AGENT_OPENAI_MODEL (a profile may supply it)
+  --max-retries N         Resolution attempts (default: 3)
+  --session-timeout SECS  Per session (default: 600)
+  --trust                 Skip human review; cannot combine with --sign-off
+  --no-knowledge          No pattern lookups, nothing saved
+  -i, --interactive       Human-in-the-loop; native openai prompts before side effects
 
-Options:
-  --trust                 Auto-approve AI changes (no human review)
-  -i, --interactive       Use interactive AI agent (human-in-the-loop);
-                          omit for non-interactive/CI use (default)
-  --backend NAME          AI backend: kiro, claude, or openai (default: kiro)
-  --model NAME            AI model (kiro/claude default: claude-sonnet-5;
-                          required for openai unless configured by environment)
-  --verify-backend        No-op round trip against the selected --backend
-                          (no file/git ops, no CVE workflow); exits 0 if the
-                          backend responds correctly. Replaces --cve-id/
-                          --cve-list for the invocation — omit both when using it
-  --fix-url URL           Repeatable; forwarded unchanged to cve-corrector
-                          (see cve-corrector's --fix-url for dependent-chain semantics)
-  --max-retries N         Per-step retry limit (default: 3)
-  --session-timeout SECS  AI session timeout (default: 600)
-  --skip-ptest            Skip ptest verification
-  --clean                 Clean workspace before starting
-  --recipe NAME           Override recipe name
-  --mirror-dir DIR        Local git mirror directory
-  --meta-layer DIR        Target meta-layer
-  --bbappend              Use bbappend mode
-  --no-knowledge          Disable the knowledge base for this run: no
-                          similar-pattern lookups, and no pattern is
-                          saved on success
-  --sign-off              Passed through to cve-corrector (default: off).
-                          Rejected in combination with --trust — no human
-                          review means no DCO certification to make.
+OpenAI-compatible backend:
+  --openai-base-url, --openai-api-key-env NAME, --openai-max-steps (20),
+  --openai-max-tool-calls (100), --openai-max-consecutive-no-progress (3),
+  --openai-max-saturation-grace-turns (3), --openai-max-output-tokens (8192),
+  --openai-connect-timeout (10), --openai-request-timeout (120),
+  --openai-temperature, --openai-top-p,
+  --openai-reasoning-effort {none,low,medium,high,xhigh,max},
+  --openai-allow-remote, --openai-allow-insecure-remote-http
 
-OpenAI-compatible backend options:
-  --openai-base-url URL
-  --openai-api-key-env NAME
-  --openai-max-steps N
-  --openai-max-tool-calls N
-  --openai-max-output-tokens N
-  --openai-connect-timeout SECS
-  --openai-request-timeout SECS
-  --openai-allow-remote
-  --openai-allow-insecure-remote-http
+Build control:
+  --skip-ptest, --skip-cve-applicability, --clean
+  --security-gate {verified,equivalent}   Minimum semantic status for release
+                                          success (default: equivalent)
+Output / environment:
+  --meta-layer DIR, --bbappend, --mirror-dir DIR, --sign-off
+```
+
+`--cve-info` is optional for both corrector and agent when `--fix-url` and
+`--recipe` are given.
+
+### cve-oe-backport
+
+```
+cve-oe-backport --repo-dir DIR --layer-dir DIR [OPTIONS]
+
+  --repo-dir DIR       Local OE repository clones (required)
+  --layer-dir DIR      Existing layer root for output (required)
+  --cve-info FILE      Metadata input (default: ./cve-metadata.json)
+  --status-cache FILE  Status cache (default: REPO_DIR/oe-status-cache.json)
+  --package NAME       Repeatable; limit to a package
+  --cve-id CVE-ID      Repeatable; limit to a CVE
+  --dry-run            Report planned output without writing
 ```
 
 ## Inter-Process Interface
@@ -312,7 +359,8 @@ The agent communicates with the corrector via:
 | Channel | Format |
 |---------|--------|
 | Invocation | `subprocess.run([python, -m, cve_corrector, ...])` |
-| Exit code | Integer 0–12 (see `shared/exit_codes.py`) |
+| Exit code | Integer 0–12, 16, 17 from the corrector (see `shared/exit_codes.py`; 13–15 are agent-only) |
+| Handoff | Versioned repository-state contract (`shared/handoff.py`, `cve_corrector/handoff.py`; see `docs/corrector-agent-handoff.md`) |
 | State file | `<state_dir>/<recipe>.json` (WorkflowState serialized) |
 | Conclusion | `<agent_dir>/conclusion.json` (legacy backend output; native host writes only after verified `finish`) |
 | Feedback | `<agent_dir>/feedback.txt` (consumed and deleted on next context build) |
@@ -338,6 +386,11 @@ The agent communicates with the corrector via:
 | `CVE_AGENT_OPENAI_MAX_OUTPUT_TOKENS` | agent | Maximum output tokens per response |
 | `CVE_AGENT_OPENAI_CONNECT_TIMEOUT` | agent | Connection timeout in seconds |
 | `CVE_AGENT_OPENAI_REQUEST_TIMEOUT` | agent | Request timeout in seconds |
+| `CVE_AGENT_OPENAI_CONFIG_DIR` | agent | Absolute directory holding `openai-<profile>.cfg` files |
+| `CVE_AGENT_OPENAI_MAX_CONSECUTIVE_NO_PROGRESS` | agent | No-progress turn limit (1–10) |
+| `CVE_AGENT_OPENAI_MAX_SATURATION_GRACE_TURNS` | agent | Extra turns for inspection saturation (1–10) |
+| `CVE_AGENT_OPENAI_TEMPERATURE` / `_TOP_P` / `_REASONING_EFFORT` | agent | Optional portable sampling/reasoning settings |
+| `CVE_AGENT_KIRO_ENGINE` | agent | Pin the kiro-cli engine (`v2`/`v3`) for the kiro backend |
 | `CVE_AGENT_OPENAI_ALLOW_REMOTE` | agent | Explicit opt-in for non-loopback endpoints |
 | `CVE_AGENT_OPENAI_ALLOW_INSECURE_REMOTE_HTTP` | agent | Separate opt-in for remote HTTP |
 | `OPENAI_BASE_URL` | agent | Standard fallback API root for the `openai` backend |

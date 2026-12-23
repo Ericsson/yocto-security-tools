@@ -18,7 +18,7 @@ graph LR
         N["NVD / CVEList V5"]
         UCT["Ubuntu CVE Tracker (default)"]
         Y["Yocto devtool"]
-        AI["kiro-cli (AI)"]
+        AI["AI backend (kiro-cli, claude, or OpenAI-compatible endpoint)"]
     end
     E --> D & O & N & UCT
     C --> Y
@@ -54,15 +54,15 @@ The agent and corrector run in separate processes:
 sequenceDiagram
     participant Agent as cve-agent
     participant Corrector as cve-corrector
-    participant AI as kiro-cli
+    participant AI as AI backend
 
     Agent->>Corrector: subprocess.run([python, -m, cve_corrector, ...])
-    Corrector-->>Agent: exit code (0-12)
+    Corrector-->>Agent: exit code (0-12, 16, 17)
     alt Recoverable (1, 3, 4)
         Agent->>AI: spawn session with context
         AI-->>Agent: resolved / timed out
         Agent->>Corrector: re-run with --continue
-    else Unrecoverable (2, 5-12)
+    else Unrecoverable (2, 5-12, 16, 17)
         Agent-->>Agent: escalate immediately
     end
 ```
@@ -237,6 +237,33 @@ never prints raw transport exceptions or server response bodies. Connection,
 authentication, missing endpoint/model, incompatible schema, text-only model
 stops, turn/tool limits, and deadline exhaustion each have distinct operator
 guidance naming the relevant CLI/environment controls.
+
+## Agent Result Pipeline
+
+Beyond the resolution loop, the agent wraps each CVE attempt in host-owned
+checks. Each has a user doc under `docs/`.
+
+```mermaid
+graph LR
+    H["corrector handoff<br/>(validated before any provider call)"] --> P["repository preflight<br/>(preflight.json)"]
+    P --> S["AI session<br/>(scope hook + typed tools)"]
+    S --> B["corrector build/ptest"]
+    B --> V["semantic validation<br/>(reference-manifest.json)"]
+    V --> R["result.json + artifacts"]
+```
+
+| Stage | Module | Contract |
+|-------|--------|----------|
+| Handoff | `shared/handoff.py`, `cve_corrector/handoff.py`, `cve_agent/handoff.py` | Versioned manifest binding CVE, workspace, commit/tree identities, allowed paths. Failure produces a stable `HANDOFF_*` code with zero provider calls |
+| Patch transfer | `cve_corrector/transfer.py` | Anchored cross-layout path mapping; failures roll back and emit `TRANSFER_*` codes |
+| Preflight | `cve_agent/openai_preflight.py` | Read-only repository capture, rechecked immediately before backend handoff |
+| Progress budgets | `cve_agent/openai_progress.py` | Progress judged from validated tool args and host results, not model prose |
+| Semantic gate | `cve_agent/semantic_validation.py` | Ladder `verified` > `equivalent` > `plausible_needs_review` > `divergent` > `rejected`, plus `not_evaluated`. `--security-gate` sets the minimum for release success (default `equivalent`) |
+| Outcome | `cve_agent/result.py` | Schema v2: independent `workflow_status`, `build_status`, `security_status`, plus `failure_class` |
+| Artifacts | `cve_agent/artifacts.py` | Per-attempt mode-`0700` directory, hashed manifest, redacted transcript |
+
+Build success alone never implies security equivalence: a completed workflow
+starts at `security_status = not_evaluated`.
 
 ## State Management
 
