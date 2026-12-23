@@ -37,7 +37,6 @@ import argparse
 import contextlib
 import csv
 import functools
-import glob
 import io
 import sys
 from collections import Counter
@@ -54,6 +53,7 @@ from tests.benchmark.bench_lib import (  # noqa: E402
     judge_diff,
     scope_diff_to_common_files,
 )
+from tests.benchmark.bench_lib import reference_patches as _reference_patches  # noqa: E402
 from tests.integration.test_utils import compare_patches_detailed  # noqa: E402
 
 REVIEW_STATUSES = ("SECURITY_REVIEW_REQUIRED", "WORKFLOW_COMPLETED_UNVERIFIED")
@@ -73,11 +73,7 @@ def reference_patches(results_dir: Path, cve_id: str, mode: str = "full") -> lis
     Mirrors ``compare_patches_detailed`` in ``tests/integration/test_common.sh``:
     the ``<mode>_<cve>_*`` copies, minus comparison outputs and agent copies.
     """
-    pattern = f"{mode}_{glob.escape(cve_id)}_*.patch"
-    return [
-        path for path in sorted(results_dir.glob(pattern))
-        if not path.name.endswith("_diff.patch") and "_agent_" not in path.name
-    ]
+    return _reference_patches(results_dir, cve_id, mode)
 
 
 def read_review_rows(csv_path: Path,

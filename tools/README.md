@@ -35,10 +35,13 @@ see below); the internal/public distinction is derived entirely from
 `cve_metadata_extractor`'s actual registered sources, not from a fixed list of
 vendor names.
 
-`UPSTREAM_SOURCES` in the script is derived directly from
-`cve_metadata_extractor`'s actual `SOURCE_REGISTRY` (debian.py, osv.py,
-ubuntu.py, uct.py, cvelistv5.py), and `OE_SOURCES` covers the sources written
-by `tests/integration/enrich_metadata_from_oe.py`. The OE-derived sources come
+`UPSTREAM_SOURCES` in the script lists the source names
+`cve_metadata_extractor`'s actual `SOURCE_REGISTRY` registers today
+(debian.py, osv.py, uct.py, cvelistv5.py, the last of which also registers
+`nvd`), plus the legacy `ubuntu` name kept so `cve-metadata.json` files
+produced before the switch to UCT's local clone still classify as public, and
+`OE_SOURCES` covers the sources written by
+`tests/integration/enrich_metadata_from_oe.py`. The OE-derived sources come
 from public data, so they are never treated as internal.
 
 `nvd` is merged into `cvelistv5` before any metric is computed: NVD mirrors

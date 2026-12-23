@@ -49,28 +49,18 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import sys
 from collections import Counter
 from pathlib import Path
 
-GROUP_EQUIVALENT = 'equivalent to the reference'
-GROUP_DIVERGENT = 'meaningfully different'
-GROUP_NOT_COMPARABLE = 'no comparable patch'
-GROUP_OTHER = 'other / unrecognised verdict'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# Mirrors plot_judge_results.py's VERDICTS grouping, so "disagreement" means
-# the same thing in both tools.
-VERDICT_GROUP = {
-    'identical': GROUP_EQUIVALENT,
-    'stylistic': GROUP_EQUIVALENT,
-    'comment-only': GROUP_EQUIVALENT,
-    'structural-only': GROUP_EQUIVALENT,
-    'meaningful': GROUP_DIVERGENT,
-    'no-patch': GROUP_NOT_COMPARABLE,
-    'no-reference': GROUP_NOT_COMPARABLE,
-    'file-mismatch': GROUP_NOT_COMPARABLE,
-}
+from _plot_common import (  # noqa: E402
+    GROUP_OTHER,
+    VERDICT_GROUP,
+    parse_name_path_arg,
+    read_judge_csv,
+)
 
 CAT_CONSENSUS = 'full consensus'
 CAT_SAME_GROUP = 'same group, different verdict'
@@ -84,28 +74,6 @@ CAT_COLORS = {
     CAT_SAME_GROUP: '#56B4E9',
     CAT_DISAGREE: '#E69F00',
 }
-
-
-def read_judge_csv(path: Path) -> dict[str, str]:
-    """Return ``{cve_id: judgment}`` for one ``judge_results.csv``.
-
-    Args:
-        path: Path to the judge results CSV.
-
-    Returns:
-        The judgment per CVE, in file order (last row wins on a duplicate).
-
-    Raises:
-        SystemExit: If the file is missing or has no ``cve_id``/``judgment`` column.
-    """
-    if not path.is_file():
-        raise SystemExit(f'error: {path} does not exist')
-    with open(path, newline='', encoding='utf-8') as fh:
-        reader = csv.DictReader(fh)
-        fields = reader.fieldnames or ()
-        if 'cve_id' not in fields or 'judgment' not in fields:
-            raise SystemExit(f'error: {path} has no cve_id/judgment columns')
-        return {row['cve_id']: row['judgment'] for row in reader if row['judgment']}
 
 
 def read_judge_csvs(paths: list[Path], runs: list[str] | None = None) -> dict[str, str]:
@@ -152,15 +120,7 @@ def parse_sources(specs: list[str]) -> list[tuple[str, Path]]:
     """
     if len(specs) < 2:
         raise SystemExit('error: give at least two model=path sources to compare')
-    sources = []
-    for spec in specs:
-        if '=' not in spec:
-            raise SystemExit(f"error: '{spec}' is not model=path")
-        model, _, raw_path = spec.partition('=')
-        if not model:
-            raise SystemExit(f"error: '{spec}' has no model name before '='")
-        sources.append((model, Path(raw_path)))
-    return sources
+    return [parse_name_path_arg(spec) for spec in specs]
 
 
 def classify(verdicts: list[str]) -> str:
