@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from shared.url_parser import HASH_RE, extract_commit_hash
@@ -35,6 +36,7 @@ from . import (
     get_agent_dir,
 )
 from .artifacts import ArtifactError, RunArtifacts, current_run_artifacts
+from .backend import SessionResult
 from .commit_notes import (
     Violation,
     check_note_budget,
@@ -214,6 +216,47 @@ def _completed_semantic_outcome(validation: SemanticValidation) -> ResultOutcome
         FailureClass.SEMANTIC_VALIDATION if rejected else None,
         validation.reason_code if rejected else None,
     )
+
+
+def _record_build_passed(
+    config: AgentConfig, semantic_reference: ReferenceManifest | None,
+    generated: GeneratedSnapshot | None, source: str,
+) -> SemanticValidation:
+    """Mark ``build-summary.json`` passed and run semantic validation.
+
+    Shared by every call site that treats a corrector exit as a successful
+    build: the ``--continue`` success paths and the already-finalized
+    clean-apply path that never got a window to run ``--continue`` itself.
+    """
+    artifacts = current_run_artifacts()
+    if artifacts is not None:
+        artifacts.atomic_json("build-summary.json", {
+            "schema_version": 1,
+            "status": "passed",
+            "source": source,
+            "ptest_executed": not config.skip_ptest,
+        })
+    return _record_semantic_validation(
+        semantic_reference, generated, BuildStatus.PASSED,
+        tests_executed=not config.skip_ptest)
+
+
+def _record_build_failed(
+    config: AgentConfig, semantic_reference: ReferenceManifest | None,
+    generated: GeneratedSnapshot | None, source: str, exit_code: int,
+) -> None:
+    """Mark ``build-summary.json`` failed and run semantic validation."""
+    artifacts = current_run_artifacts()
+    if artifacts is not None:
+        artifacts.atomic_json("build-summary.json", {
+            "schema_version": 1,
+            "status": "failed",
+            "source": source,
+            "exit_code": exit_code,
+        })
+    _record_semantic_validation(
+        semantic_reference, generated, BuildStatus.FAILED,
+        tests_executed=False)
 
 
 class _AcceptedSuggestion(Exception):
@@ -818,6 +861,53 @@ def _typed_corrector_failure(output: str) -> tuple[str, ResultOutcome] | None:
     return None
 
 
+def _finalize_continue_result(
+    config: AgentConfig, knowledge_base: KnowledgeBase | None,
+    workspace_path: Path, upstream_sha: str, recipe: str, summary: str,
+    details: dict, semantic_reference: ReferenceManifest | None,
+    generated: GeneratedSnapshot | None, continue_exit: int,
+    continue_output: str, attempt: int, start_time: float,
+    success_status: ResultStatus,
+    success_summary: str | Callable[[SemanticValidation], str],
+    failure_summary_default: str,
+) -> CveResult | None:
+    """Classify a corrector ``--continue`` exit into a final ``CveResult``.
+
+    Shared by the resolution loop and the clean-apply analysis path: both
+    run ``--continue`` after approval and then write ``build-summary.json``,
+    run semantic validation, and either save the knowledge pattern (success)
+    or classify the typed failure code (unrecoverable). Returns ``None`` when
+    ``continue_exit`` is neither — the caller treats that as a recoverable
+    retry.
+    """
+    if continue_exit in (EXIT_SUCCESS, EXIT_ALREADY_APPLIED):
+        validation = _record_build_passed(
+            config, semantic_reference, generated, "corrector_continue")
+        save_knowledge_pattern(
+            config, knowledge_base, summary, upstream_sha, recipe,
+            details=details
+        )
+        resolution_summary = (
+            success_summary(validation) if callable(success_summary)
+            else success_summary)
+        return _make_result(
+            config.cve_id, success_status, attempt, start_time,
+            resolution_summary, _completed_semantic_outcome(validation),
+        )
+    if continue_exit in UNRECOVERABLE_EXITS:
+        _record_build_failed(
+            config, semantic_reference, generated, "corrector_continue",
+            continue_exit)
+        typed = _typed_corrector_failure(continue_output)
+        summary_text, outcome = (
+            typed if typed else (failure_summary_default, None))
+        return _make_result(
+            config.cve_id, ResultStatus.FAILED, attempt, start_time,
+            summary_text, outcome
+        )
+    return None
+
+
 def _finalize_resolution(config: AgentConfig, knowledge_base: KnowledgeBase | None,
                          workspace_path: Path, upstream_sha: str,
                          attempt: int, start_time: float,
@@ -832,60 +922,63 @@ def _finalize_resolution(config: AgentConfig, knowledge_base: KnowledgeBase | No
 
     continue_exit, continue_output = run_corrector(config, continue_mode=True)
 
-    if continue_exit in (EXIT_SUCCESS, EXIT_ALREADY_APPLIED):
-        artifacts = current_run_artifacts()
-        if artifacts is not None:
-            artifacts.atomic_json("build-summary.json", {
-                "schema_version": 1,
-                "status": "passed",
-                "source": "corrector_continue",
-                "ptest_executed": not config.skip_ptest,
-            })
-        validation = _record_semantic_validation(
-            semantic_reference,
-            generated,
-            BuildStatus.PASSED,
-            tests_executed=not config.skip_ptest,
-        )
-        save_knowledge_pattern(
-            config, knowledge_base, summary, upstream_sha, recipe,
-            details=details
-        )
+    def _resolution_summary(validation: SemanticValidation) -> str:
         resolution_summary = f"Resolved via {config.backend}"
         if validation.status not in {SecurityStatus.VERIFIED, SecurityStatus.EQUIVALENT}:
             resolution_summary += (
                 f" — semantic validation {validation.status.value} "
                 f"({validation.reason_code}): {validation.reason}"
             )
-        return _AttemptOutcome(result=_make_result(
-            config.cve_id, ResultStatus.CONFLICT_RESOLVED,
-            attempt, start_time, resolution_summary,
-            _completed_semantic_outcome(validation),
-        ))
+        return resolution_summary
 
-    if continue_exit in UNRECOVERABLE_EXITS:
-        artifacts = current_run_artifacts()
-        if artifacts is not None:
-            artifacts.atomic_json("build-summary.json", {
-                "schema_version": 1,
-                "status": "failed",
-                "source": "corrector_continue",
-                "exit_code": continue_exit,
-            })
-        _record_semantic_validation(
-            semantic_reference, generated, BuildStatus.FAILED,
-            tests_executed=False)
-        typed = _typed_corrector_failure(continue_output)
-        summary_text, outcome = (
-            typed if typed
-            else (f"Unrecoverable error (exit {continue_exit})", None))
-        return _AttemptOutcome(result=_make_result(
-            config.cve_id, ResultStatus.FAILED,
-            attempt, start_time, summary_text, outcome
-        ))
+    result = _finalize_continue_result(
+        config, knowledge_base, workspace_path, upstream_sha, recipe,
+        summary, details, semantic_reference, generated,
+        continue_exit, continue_output, attempt, start_time,
+        ResultStatus.CONFLICT_RESOLVED, _resolution_summary,
+        f"Unrecoverable error (exit {continue_exit})",
+    )
+    if result is not None:
+        return _AttemptOutcome(result=result)
 
     print(f"--continue exited with recoverable code {continue_exit}, retrying...")
     return _AttemptOutcome(next_step=continue_exit)
+
+
+def _run_analysis_session(
+    config: AgentConfig, workspace_path: Path, cve_info: dict,
+    knowledge_base: KnowledgeBase | None, start_time: float,
+    *, prepare_semantic: bool = False,
+) -> tuple[str, SessionResult, ReferenceManifest | None] | CveResult:
+    """Build context, run the guarded analysis session, return its outcome.
+
+    Shared by the empty-cherry-pick and clean-apply analysis paths: both
+    build the session context, resolve the upstream SHA, optionally prepare
+    the semantic reference manifest (clean-apply only, needed later for
+    ``--continue``), then run ``guarded_session``. Returns an escalated
+    ``CveResult`` directly if the session did not resolve, otherwise
+    ``(upstream_sha, session_result, semantic_reference)``.
+    """
+    context_file = build_context(
+        workspace_path, EXIT_SUCCESS, config.cve_id, cve_info, knowledge_base,
+        model=config.model, backend=config.backend,
+        backend_profile=config.backend_profile,
+    )
+    upstream_sha = get_upstream_sha(cve_info, workspace_path)
+    semantic_reference = (
+        _prepare_semantic_reference(workspace_path, config.cve_id, cve_info)
+        if prepare_semantic else None)
+    session_result = guarded_session(
+        context_file, workspace_path, upstream_sha, cve_info,
+        config.model, config.session_timeout, config.cve_id,
+        config.interactive, backend_name=config.backend)
+    if not session_result.resolved:
+        return _make_result(
+            config.cve_id, ResultStatus.ESCALATED, 0, start_time,
+            session_result.failure_reason or "Analysis session was not verified",
+            session_result.outcome,
+        )
+    return upstream_sha, session_result, semantic_reference
 
 
 def _handle_not_applicable(config: AgentConfig, cve_info: dict,
@@ -910,22 +1003,11 @@ def _handle_not_applicable(config: AgentConfig, cve_info: dict,
         )
 
     print("\n--- Analysis: cherry-pick produced no changes ---")
-    context_file = build_context(
-        workspace_path, EXIT_SUCCESS, config.cve_id, cve_info, knowledge_base,
-        model=config.model, backend=config.backend,
-        backend_profile=config.backend_profile,
-    )
-    upstream_sha = get_upstream_sha(cve_info, workspace_path)
-    session_result = guarded_session(
-        context_file, workspace_path, upstream_sha, cve_info,
-        config.model, config.session_timeout, config.cve_id,
-        config.interactive, backend_name=config.backend)
-    if not session_result.resolved:
-        return _make_result(
-            config.cve_id, ResultStatus.ESCALATED, 0, start_time,
-            session_result.failure_reason or "Analysis session was not verified",
-            session_result.outcome,
-        )
+    outcome = _run_analysis_session(
+        config, workspace_path, cve_info, knowledge_base, start_time)
+    if isinstance(outcome, CveResult):
+        return outcome
+    _, session_result, _ = outcome
 
     conclusion_reason = _read_conclusion(workspace_path)
     reason = conclusion_reason or "Patch already applied — nothing to backport"
@@ -947,25 +1029,13 @@ def _handle_clean_apply(config: AgentConfig, workspace_path: Path,
                         cve_info: dict, knowledge_base: KnowledgeBase | None,
                         start_time: float) -> CveResult:
     """Handle the analysis phase after a clean apply (exit 0)."""
-    context_file = build_context(
-        workspace_path, EXIT_SUCCESS, config.cve_id, cve_info, knowledge_base,
-        model=config.model, backend=config.backend,
-        backend_profile=config.backend_profile,
-    )
     print("\n--- Mandatory analysis phase ---")
-    upstream_sha = get_upstream_sha(cve_info, workspace_path)
-    semantic_reference = _prepare_semantic_reference(
-        workspace_path, config.cve_id, cve_info)
-    session_result = guarded_session(
-        context_file, workspace_path, upstream_sha, cve_info,
-        config.model, config.session_timeout, config.cve_id,
-        config.interactive, backend_name=config.backend)
-    if not session_result.resolved:
-        return _make_result(
-            config.cve_id, ResultStatus.ESCALATED, 0, start_time,
-            session_result.failure_reason or "Analysis session was not verified",
-            session_result.outcome,
-        )
+    outcome = _run_analysis_session(
+        config, workspace_path, cve_info, knowledge_base, start_time,
+        prepare_semantic=True)
+    if isinstance(outcome, CveResult):
+        return outcome
+    upstream_sha, session_result, semantic_reference = outcome
 
     conclusion_reason = _read_conclusion(workspace_path)
     if conclusion_reason:
@@ -999,45 +1069,15 @@ def _handle_clean_apply(config: AgentConfig, workspace_path: Path,
     generated = _capture_semantic_candidate(
         workspace_path, semantic_reference)
     continue_exit, continue_output = run_corrector(config, continue_mode=True)
-    if continue_exit in (EXIT_SUCCESS, EXIT_ALREADY_APPLIED):
-        artifacts = current_run_artifacts()
-        if artifacts is not None:
-            artifacts.atomic_json("build-summary.json", {
-                "schema_version": 1,
-                "status": "passed",
-                "source": "corrector_continue",
-                "ptest_executed": not config.skip_ptest,
-            })
-        validation = _record_semantic_validation(
-            semantic_reference, generated, BuildStatus.PASSED,
-            tests_executed=not config.skip_ptest)
-        save_knowledge_pattern(
-            config, knowledge_base, summary, upstream_sha, recipe,
-            details=details
-        )
-        return _make_result(
-            config.cve_id, ResultStatus.SUCCESS, 0, start_time,
-            "Clean apply with analysis", _completed_semantic_outcome(validation)
-        )
-    if continue_exit in UNRECOVERABLE_EXITS:
-        artifacts = current_run_artifacts()
-        if artifacts is not None:
-            artifacts.atomic_json("build-summary.json", {
-                "schema_version": 1,
-                "status": "failed",
-                "source": "corrector_continue",
-                "exit_code": continue_exit,
-            })
-        _record_semantic_validation(
-            semantic_reference, generated, BuildStatus.FAILED,
-            tests_executed=False)
-        typed = _typed_corrector_failure(continue_output)
-        summary_text, outcome = (
-            typed if typed else (f"Failed after analysis (exit {continue_exit})", None))
-        return _make_result(
-            config.cve_id, ResultStatus.FAILED, 0, start_time,
-            summary_text, outcome
-        )
+    result = _finalize_continue_result(
+        config, knowledge_base, workspace_path, upstream_sha, recipe,
+        summary, details, semantic_reference, generated,
+        continue_exit, continue_output, 0, start_time,
+        ResultStatus.SUCCESS, "Clean apply with analysis",
+        f"Failed after analysis (exit {continue_exit})",
+    )
+    if result is not None:
+        return result
 
     return _resolution_loop(
         config, workspace_path, continue_exit, cve_info, knowledge_base
@@ -1364,17 +1404,8 @@ def _run_cve_pipeline(config: AgentConfig, knowledge_base: KnowledgeBase | None,
             # NOT_EVALUATED/comparison_artifact_missing outcome (never a
             # fabricated pass) instead of the bare legacy shim's
             # unreasoned NOT_EVALUATED.
-            artifacts = current_run_artifacts()
-            if artifacts is not None:
-                artifacts.atomic_json("build-summary.json", {
-                    "schema_version": 1,
-                    "status": "passed",
-                    "source": "corrector_clean_apply",
-                    "ptest_executed": not config.skip_ptest,
-                })
-            validation = _record_semantic_validation(
-                None, None, BuildStatus.PASSED,
-                tests_executed=not config.skip_ptest)
+            validation = _record_build_passed(
+                config, None, None, "corrector_clean_apply")
             result = _make_result(
                 config.cve_id, ResultStatus.SUCCESS, 0, start_time,
                 "Clean apply (workspace already finalized)",

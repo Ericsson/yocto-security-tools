@@ -24,7 +24,7 @@ from shared import build_git_env
 from shared.git_runner import run_capture
 
 from .backend import AIBackend, SessionResult, VerifyResult
-from .git import has_in_progress_operation
+from .git import check_resolution
 
 # Agent instructions are assembled lazily as the Claude-specific preamble plus
 # the packaged backend-neutral content. The stable XDG prompt copy is reserved
@@ -291,16 +291,7 @@ class ClaudeBackend(AIBackend):
         return result.stdout.strip() if result.returncode == 0 else ""
 
     def _check_resolution(self, workspace_path: Path) -> bool:
-        if has_in_progress_operation(workspace_path):
-            return False
-        result = run_capture(["git", "status", "--porcelain"],
-                             cwd=workspace_path)
-        if result.returncode != 0:
-            return False
-        for line in result.stdout.splitlines():
-            if line and len(line) >= 2 and (line[0] == "U" or line[1] == "U"):
-                return False
-        return True
+        return check_resolution(workspace_path)
 
     def verify(self) -> VerifyResult:
         """Bare, no-op `claude` invocation — no --allowedTools,
