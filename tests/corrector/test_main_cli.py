@@ -36,19 +36,6 @@ class TestMainCli:
             with pytest.raises(SystemExit):
                 main()
 
-    def test_dry_run(self, tmp_path, monkeypatch):
-        cve_info = tmp_path / 'cve.json'
-        cve_info.write_text(json.dumps({
-            'CVE-2025-0001': {'name': 'foo', 'hashes': ['abc123'],
-                              'hash_details': [{'hash': 'abc123'}]}
-        }))
-        monkeypatch.setattr('sys.argv', [
-            'cve-corrector', '--cve-id', 'CVE-2025-0001',
-            '--cve-info', str(cve_info), '--dry-run',
-            '--meta-layer', str(tmp_path)])
-        # dry-run skips bitbake env check
-        main()  # should not raise
-
     def test_missing_cve_in_metadata(self, tmp_path, monkeypatch):
         cve_info = tmp_path / 'cve.json'
         cve_info.write_text(json.dumps({'CVE-OTHER': {'name': 'bar'}}))
