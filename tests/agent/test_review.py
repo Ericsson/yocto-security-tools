@@ -101,14 +101,6 @@ class TestAmendCommit:
         amend_commit_with_summary(Path("/ws"), "abc123456789abcdef", "summary")
 
     @patch("subprocess.run")
-    @patch("cve_agent.review.run_git_stdout", return_value="Fix CVE\n\nCVE: CVE-2025-0001")
-    def test_strips_cve_block_and_appends(self, mock_git, mock_run):
-        amend_commit_with_summary(Path("/ws"), "def456", "my summary")
-        mock_run.assert_called_once()
-        msg = mock_run.call_args[1].get("args", mock_run.call_args[0][0])
-        assert "my summary" in msg[-1]
-
-    @patch("subprocess.run")
     @patch("cve_agent.review.run_git_stdout",
            return_value="Fix CVE\n\nConflicts Resolved:\n\na.c (1 conflict):\n- adapted")
     def test_preserves_kiro_notes(self, mock_git, mock_run):

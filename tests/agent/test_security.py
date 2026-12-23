@@ -413,6 +413,8 @@ class TestSkipSourceForwarding:
             proc.__exit__ = MagicMock(return_value=False)
             mock_popen.return_value = proc
             run_corrector(config)
+            cmd = mock_popen.call_args[0][0]
+            assert '--skip-source' not in cmd
 
 
 class TestRepeatableFixUrlForwarding:

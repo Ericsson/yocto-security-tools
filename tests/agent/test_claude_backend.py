@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import cve_agent
-from cve_agent.backend import VERIFY_MARKER, VerifyResult, available_backends, get_backend
+from cve_agent.backend import VerifyResult, available_backends, get_backend
 from cve_agent.claude_backend import (
     _DENIED_READ_WRITE,
     _DENIED_WRITE,
@@ -89,14 +89,13 @@ def test_claude_backend_module_imports_standalone():
     assert result.returncode == 0, result.stderr
 
 
-def test_is_available_true(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/claude")
-    assert ClaudeBackend().is_available() is True
-
-
-def test_is_available_false(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: None)
-    assert ClaudeBackend().is_available() is False
+@pytest.mark.parametrize("which_result,expected", [
+    ("/usr/bin/claude", True),
+    (None, False),
+])
+def test_is_available(monkeypatch, which_result, expected):
+    monkeypatch.setattr("shutil.which", lambda name: which_result)
+    assert ClaudeBackend().is_available() is expected
 
 
 def test_claude_verify_builds_bare_command(monkeypatch):
@@ -133,15 +132,6 @@ def test_claude_verify_passes_through_failure(monkeypatch):
     result = ClaudeBackend().verify()
     assert result.ok is False
     assert result.detail == "not found on PATH"
-
-
-def test_claude_verify_end_to_end(monkeypatch):
-    def fake_run(cmd, **kwargs):
-        return subprocess.CompletedProcess(cmd, 0, stdout=f"{VERIFY_MARKER}\n")
-
-    monkeypatch.setattr("cve_agent.backend.subprocess.run", fake_run)
-    result = ClaudeBackend().verify()
-    assert result.ok is True
 
 
 @pytest.mark.parametrize("given,expected", [

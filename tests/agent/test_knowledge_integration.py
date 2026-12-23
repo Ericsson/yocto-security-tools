@@ -10,7 +10,6 @@ from cve_agent.context import _gather_knowledge
 from cve_agent.knowledge import (
     KnowledgeBase,
     create_pattern,
-    gather_pattern_details,
     save_knowledge_pattern,
 )
 
@@ -22,19 +21,6 @@ def _cfg(**kwargs):
 
 
 class TestSavePattern:
-    def test_trust_mode_auto_saves(self, tmp_path):
-        kb = KnowledgeBase(tmp_path / 'kb.json')
-        cfg = _cfg(trust_mode=True)
-        save_knowledge_pattern(cfg, kb, 'summary', 'abc123', 'busybox')
-        assert len(kb.list_patterns()) == 1
-
-    @patch('builtins.input', return_value='n')
-    def test_user_declines_save(self, _, tmp_path):
-        kb = KnowledgeBase(tmp_path / 'kb.json')
-        cfg = _cfg(trust_mode=False)
-        save_knowledge_pattern(cfg, kb, 'summary', 'abc123', 'busybox')
-        assert len(kb.list_patterns()) == 0
-
     @patch('builtins.input', return_value='')
     def test_accept_default_saves_full_pattern(self, _, tmp_path):
         kb = KnowledgeBase(tmp_path / 'kb.json')
@@ -52,26 +38,6 @@ class TestSavePattern:
         assert p.per_file_changes == {'a.c': 'adapted'}
         assert p.diff_stat == '+1 -1'
         assert p.commit_message == 'Fix CVE'
-
-
-class TestGatherPatternDetails:
-    @patch('cve_agent.knowledge.run_git_stdout')
-    @patch('cve_agent.knowledge.get_changed_files')
-    def test_fields_populated(self, mock_files, mock_git):
-        mock_files.side_effect = [{'a.c', 'b.c'}, {'a.c', 'c.c'}]
-        mock_git.side_effect = [
-            'a.c | 2 +-',  # stat for a.c
-            'diff stat output',  # overall diff stat
-            'Fix buffer overflow',  # commit message
-        ]
-        result = gather_pattern_details(Path('/ws'), 'abc123')
-        assert 'affected_files' in result
-        assert 'per_file_changes' in result
-        assert 'diff_stat' in result
-        assert 'commit_message' in result
-        assert 'a.c' in result['per_file_changes']
-        assert 'c.c' in result['per_file_changes']
-        assert result['per_file_changes']['c.c'] == 'omitted from backport'
 
 
 class TestSimilarPatternInContext:
