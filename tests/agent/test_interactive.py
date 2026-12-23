@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from cve_agent import AgentConfig
 from cve_agent.kiro_backend import KiroBackend
 
@@ -48,13 +50,10 @@ def _cfg(**kwargs):
 
 
 class TestInteractiveFlag:
-    def test_interactive_default_false(self):
-        cfg = _cfg()
-        assert cfg.interactive is False
-
-    def test_interactive_set_true(self):
-        cfg = _cfg(interactive=True)
-        assert cfg.interactive is True
+    @pytest.mark.parametrize("interactive", [False, True])
+    def test_interactive_flag(self, interactive):
+        cfg = _cfg(interactive=interactive)
+        assert cfg.interactive is interactive
 
     def test_parse_args_interactive(self):
         from cve_agent.__main__ import _config_from_args

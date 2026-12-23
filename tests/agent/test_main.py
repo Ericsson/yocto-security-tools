@@ -187,6 +187,10 @@ class TestGatherPatternDetails:
             "commit message",
         ]
         result = _gather_pattern_details(Path("/ws"), "abc")
+        assert "affected_files" in result
+        assert "per_file_changes" in result
+        assert "diff_stat" in result
+        assert "commit_message" in result
         assert "a.c" in result["per_file_changes"]
         assert "c.c" in result["per_file_changes"]
         assert result["per_file_changes"]["c.c"] == "omitted from backport"
@@ -709,7 +713,9 @@ class TestSaveResults:
         files = list((tmp_path / 'yocto-security-tools' / 'results').glob(
             "backport_agent_results_*.txt"))
         assert len(files) == 1
-        assert "CVE-1" in files[0].read_text()
+        content = files[0].read_text()
+        assert "CVE-1" in content
+        assert "WORKFLOW_COMPLETED_UNVERIFIED" in content
 
     def test_saves_credits(self, tmp_path, monkeypatch):
         monkeypatch.setenv('CVE_TOOLS_DATA_DIR', str(tmp_path))
@@ -829,10 +835,6 @@ class TestSigintHandler:
 
 
 class TestLogResult:
-    def test_no_bbpath(self):
-        with patch.dict("os.environ", {}, clear=True):
-            _log_result(_cfg(), CveResult("CVE-1", ResultStatus.SUCCESS))
-
     def test_with_bbpath(self, tmp_path):
         log_dir = tmp_path / "workspace" / "cve_agent"
         with patch.dict("os.environ", {"BBPATH": str(tmp_path)}):

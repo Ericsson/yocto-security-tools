@@ -16,19 +16,11 @@ from cve_agent import (
 from cve_agent.__main__ import (
     _command_succeeded,
     _config_from_args,
-    _get_version,
     _parse_args,
     _print_batch_summary,
     _process_batch,
-    _read_cve_list,
-    _save_results,
     _seed_git_identity_env,
 )
-
-
-class TestGetVersion:
-    def test_returns_string(self):
-        assert isinstance(_get_version(), str)
 
 
 class TestParseArgs:
@@ -403,18 +395,6 @@ def test_command_success_distinguishes_host_skip_from_review_required():
     assert not _command_succeeded(review, SecurityStatus.EQUIVALENT)
 
 
-class TestReadCveList:
-    def test_valid_file(self, tmp_path):
-        f = tmp_path / 'cves.txt'
-        f.write_text('CVE-2025-0001\nCVE-2025-0002\n\n')
-        result = _read_cve_list(f)
-        assert result == ['CVE-2025-0001', 'CVE-2025-0002']
-
-    def test_missing_file(self, tmp_path):
-        with pytest.raises(SystemExit):
-            _read_cve_list(tmp_path / 'nope.txt')
-
-
 class TestPrintBatchSummary:
     def test_prints_counts(self, capsys):
         results = [
@@ -426,19 +406,6 @@ class TestPrintBatchSummary:
         assert 'Total CVEs processed: 2' in out
         assert 'WORKFLOW_COMPLETED_UNVERIFIED: 1' in out
         assert 'WORKFLOW_FAILED: 1' in out
-
-
-class TestSaveResults:
-    def test_saves_to_data_dir(self, tmp_path, monkeypatch):
-        monkeypatch.setenv('CVE_TOOLS_DATA_DIR', str(tmp_path))
-        results = [CveResult('CVE-1', ResultStatus.SUCCESS, duration=1.0)]
-        _save_results(results)
-        results_dir = tmp_path / 'yocto-security-tools' / 'results'
-        files = list(results_dir.glob('backport_agent_results_*.txt'))
-        assert len(files) == 1
-        content = files[0].read_text()
-        assert 'CVE-1' in content
-        assert 'WORKFLOW_COMPLETED_UNVERIFIED' in content
 
 
 class TestProcessBatch:

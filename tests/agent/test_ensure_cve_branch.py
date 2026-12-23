@@ -131,5 +131,9 @@ def test_noop_when_cve_id_empty(devtool_repo):
 
 
 def test_noop_when_workspace_missing(tmp_path):
-    # Must not raise when the workspace directory does not exist.
-    _ensure_cve_branch(tmp_path / 'gone', 'CVE-2025-6021')
+    """Must not raise when the workspace directory does not exist — a
+    distinct early-return (``workspace_path.exists()``) from the
+    branch-missing case above, which operates on a real repository."""
+    workspace = tmp_path / 'gone'
+    _ensure_cve_branch(workspace, 'CVE-2025-6021')
+    assert not workspace.exists()

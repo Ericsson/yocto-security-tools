@@ -42,44 +42,36 @@ def _write_conclusion(ws, payload):
 
 # --- _read_escalation --------------------------------------------------------
 
-def test_read_escalation_with_suggested_commits(tmp_path):
+@pytest.mark.parametrize("conclusion,expected", [
+    pytest.param(
+        {"needs_human": True, "reason": "needs testsuite fixup",
+         "suggested_commits": [SUGGESTED_HASH, "  "]},  # blank entry is dropped
+        {"reason": "needs testsuite fixup", "suggested_commits": [SUGGESTED_HASH]},
+        id="with_suggested_commits"),
+    pytest.param(
+        {"needs_human": True, "reason": "structural change"},
+        {"reason": "structural change", "suggested_commits": []},
+        id="without_suggested_commits"),
+    pytest.param(
+        {"needs_human": True, "reason": "x", "suggested_commits": "not-a-list"},
+        {"reason": "x", "suggested_commits": []},
+        id="ignores_non_list_suggested"),
+    pytest.param(
+        {"not_applicable": True, "reason": "n/a"}, None,
+        id="absent_when_not_needs_human"),
+    pytest.param(None, None, id="missing_file"),
+])
+def test_read_escalation(tmp_path, conclusion, expected):
     ws = _make_workspace(tmp_path)
-    _write_conclusion(ws, {
-        "needs_human": True,
-        "reason": "needs testsuite fixup",
-        "suggested_commits": [SUGGESTED_HASH, "  "],  # blank entry is dropped
-    })
+    if conclusion is not None:
+        _write_conclusion(ws, conclusion)
     esc = orch._read_escalation(ws)
-    assert esc is not None
-    assert esc.reason == "needs testsuite fixup"
-    assert esc.suggested_commits == [SUGGESTED_HASH]
-
-
-def test_read_escalation_without_suggested_commits(tmp_path):
-    ws = _make_workspace(tmp_path)
-    _write_conclusion(ws, {"needs_human": True, "reason": "structural change"})
-    esc = orch._read_escalation(ws)
-    assert esc is not None
-    assert esc.suggested_commits == []
-
-
-def test_read_escalation_ignores_non_list_suggested(tmp_path):
-    ws = _make_workspace(tmp_path)
-    _write_conclusion(ws, {
-        "needs_human": True, "reason": "x", "suggested_commits": "not-a-list"})
-    esc = orch._read_escalation(ws)
-    assert esc is not None and esc.suggested_commits == []
-
-
-def test_read_escalation_absent_when_not_needs_human(tmp_path):
-    ws = _make_workspace(tmp_path)
-    _write_conclusion(ws, {"not_applicable": True, "reason": "n/a"})
-    assert orch._read_escalation(ws) is None
-
-
-def test_read_escalation_missing_file(tmp_path):
-    ws = _make_workspace(tmp_path)
-    assert orch._read_escalation(ws) is None
+    if expected is None:
+        assert esc is None
+    else:
+        assert esc is not None
+        assert esc.reason == expected["reason"]
+        assert esc.suggested_commits == expected["suggested_commits"]
 
 
 # --- _original_fix_url -------------------------------------------------------
@@ -100,65 +92,44 @@ def test_original_fix_url_none_when_unresolvable():
 
 # --- _normalize_suggestion ---------------------------------------------------
 
-def test_normalize_suggestion_url():
-    url, h = orch._normalize_suggestion(SUGGESTED_URL, FIX_URL, FIX_HASH)
-    assert url == SUGGESTED_URL
-    assert h == SUGGESTED_HASH
-
-
-def test_normalize_suggestion_bare_sha_builds_sibling_url():
-    url, h = orch._normalize_suggestion(SUGGESTED_HASH, FIX_URL, FIX_HASH)
-    assert h == SUGGESTED_HASH
-    # Sibling URL reuses the fix URL template with the hash substituted.
-    assert url == FIX_URL.replace(FIX_HASH, SUGGESTED_HASH)
-
-
-def test_normalize_suggestion_bare_sha_without_template_fails():
+@pytest.mark.parametrize("ref,ref_url,ref_hash,expected", [
+    pytest.param(SUGGESTED_URL, FIX_URL, FIX_HASH,
+                 (SUGGESTED_URL, SUGGESTED_HASH), id="url"),
+    pytest.param(SUGGESTED_HASH, FIX_URL, FIX_HASH,
+                 (FIX_URL.replace(FIX_HASH, SUGGESTED_HASH), SUGGESTED_HASH),
+                 id="bare_sha_builds_sibling_url"),
     # ref_hash not present in ref_url -> cannot build a sibling URL.
-    url, h = orch._normalize_suggestion(SUGGESTED_HASH, "https://x/commit/abc", "deadbeef")
-    assert (url, h) == (None, None)
-
-
-def test_normalize_suggestion_garbage():
-    assert orch._normalize_suggestion("not a commit", FIX_URL, FIX_HASH) == (None, None)
-
-
-def test_normalize_suggestion_non_commit_url():
-    assert orch._normalize_suggestion(
-        "https://example.com/blob/main/x.c", FIX_URL, FIX_HASH) == (None, None)
+    pytest.param(SUGGESTED_HASH, "https://x/commit/abc", "deadbeef",
+                 (None, None), id="bare_sha_without_template_fails"),
+    pytest.param("not a commit", FIX_URL, FIX_HASH, (None, None), id="garbage"),
+    pytest.param("https://example.com/blob/main/x.c", FIX_URL, FIX_HASH,
+                 (None, None), id="non_commit_url"),
+])
+def test_normalize_suggestion(ref, ref_url, ref_hash, expected):
+    assert orch._normalize_suggestion(ref, ref_url, ref_hash) == expected
 
 
 # --- _build_extended_chain ---------------------------------------------------
 
-def test_build_extended_chain_with_sha():
-    chain, new_hashes = orch._build_extended_chain(_cve_info(), [SUGGESTED_HASH])
-    assert chain == [FIX_URL, FIX_URL.replace(FIX_HASH, SUGGESTED_HASH)]
-    assert new_hashes == [SUGGESTED_HASH]
-
-
-def test_build_extended_chain_with_url():
-    chain, new_hashes = orch._build_extended_chain(_cve_info(), [SUGGESTED_URL])
-    assert chain == [FIX_URL, SUGGESTED_URL]
-    assert new_hashes == [SUGGESTED_HASH]
-
-
-def test_build_extended_chain_dedupes_existing():
+@pytest.mark.parametrize("info,suggestions,expected_chain,expected_new_hashes", [
+    pytest.param(_cve_info(), [SUGGESTED_HASH],
+                 [FIX_URL, FIX_URL.replace(FIX_HASH, SUGGESTED_HASH)],
+                 [SUGGESTED_HASH], id="with_sha"),
+    pytest.param(_cve_info(), [SUGGESTED_URL],
+                 [FIX_URL, SUGGESTED_URL], [SUGGESTED_HASH], id="with_url"),
     # Suggesting the fix commit itself yields no genuinely new commit.
-    chain, new_hashes = orch._build_extended_chain(_cve_info(), [FIX_HASH])
-    assert chain == [] and new_hashes == []
-
-
-def test_build_extended_chain_no_original_url():
-    info = {"hashes": [FIX_HASH], "patches": ["https://example.com/advisory"]}
-    chain, new_hashes = orch._build_extended_chain(info, [SUGGESTED_HASH])
-    assert chain == [] and new_hashes == []
-
-
-def test_build_extended_chain_skips_unresolvable():
-    chain, new_hashes = orch._build_extended_chain(
-        _cve_info(), ["garbage", SUGGESTED_HASH])
-    assert new_hashes == [SUGGESTED_HASH]
-    assert chain == [FIX_URL, FIX_URL.replace(FIX_HASH, SUGGESTED_HASH)]
+    pytest.param(_cve_info(), [FIX_HASH], [], [], id="dedupes_existing"),
+    pytest.param(
+        {"hashes": [FIX_HASH], "patches": ["https://example.com/advisory"]},
+        [SUGGESTED_HASH], [], [], id="no_original_url"),
+    pytest.param(_cve_info(), ["garbage", SUGGESTED_HASH],
+                 [FIX_URL, FIX_URL.replace(FIX_HASH, SUGGESTED_HASH)],
+                 [SUGGESTED_HASH], id="skips_unresolvable"),
+])
+def test_build_extended_chain(info, suggestions, expected_chain, expected_new_hashes):
+    chain, new_hashes = orch._build_extended_chain(info, suggestions)
+    assert chain == expected_chain
+    assert new_hashes == expected_new_hashes
 
 
 # --- _accept_suggestion ------------------------------------------------------

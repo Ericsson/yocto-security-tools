@@ -13,19 +13,11 @@ from unittest.mock import patch
 
 from cve_agent import (
     EXIT_PREP_BASE_MISMATCH,
-    RECOVERABLE_EXITS,
-    UNRECOVERABLE_EXITS,
     AgentConfig,
     FailureClass,
 )
 from cve_agent.knowledge import KnowledgeBase
 from cve_agent.orchestrator import _run_cve_pipeline
-
-
-def test_prep_base_mismatch_is_unrecoverable():
-    assert EXIT_PREP_BASE_MISMATCH == 17
-    assert EXIT_PREP_BASE_MISMATCH in UNRECOVERABLE_EXITS
-    assert EXIT_PREP_BASE_MISMATCH not in RECOVERABLE_EXITS
 
 
 def test_prep_base_mismatch_makes_zero_provider_calls(tmp_path):
