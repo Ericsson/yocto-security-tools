@@ -42,8 +42,7 @@ def load_config(config_path=None):
 
     # Resolve relative paths to XDG directories
     _data = str(data_dir())
-    _shared_data = os.environ.get('CVE_TOOLS_DATA_DIR') or os.environ.get(
-        'XDG_DATA_HOME', str(Path.home() / '.local' / 'share'))
+    _shared_data = str(Path(_data).parent)  # data_dir() base, no app suffix
     cfg.setdefault('cache_dir', str(cache_dir() / 'cves'))
     cfg.setdefault('pr_cache_file', f'{_data}/github-pulls.json')
     cfg.setdefault('repo_dir', f'{_data}/repos')
