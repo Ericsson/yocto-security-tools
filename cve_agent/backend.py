@@ -255,51 +255,16 @@ def load_extra_backends() -> None:
 
     Must be called explicitly — not run at import time.
     Uses CVE_EXTRA_BACKENDS_DIR env var, or falls back to the project's
-    extra/ directory. Symlinks are resolved before loading.
+    extra/ directory.
     """
-    import importlib.util
+    from shared.plugins import load_plugins
+
     project_root = Path(__file__).resolve().parent.parent
     extra_dir = os.environ.get('CVE_EXTRA_BACKENDS_DIR',
                                str(project_root / 'extra'))
-    extra_path = Path(extra_dir).resolve()
-    if not extra_path.is_dir():
-        return
-    # Security: refuse to load from world-writable or unowned directories
-    dir_stat = extra_path.stat()
-    if dir_stat.st_mode & 0o002:
-        logging.warning("Backend plugin dir %s is world-writable, skipping",
-                        extra_path)
-        return
-    if dir_stat.st_uid != os.getuid():
-        logging.warning("Backend plugin dir %s not owned by current user, skipping",
-                        extra_path)
-        return
-    for py_file in sorted(extra_path.glob('*.py')):
-        if py_file.name.startswith('_'):
-            continue
-        # Security: refuse to load symlinks (eliminates TOCTOU race)
-        if py_file.is_symlink():
-            logging.warning("Backend plugin %s is a symlink, skipping", py_file.name)
-            continue
-        try:
-            file_stat = py_file.stat()
-        except OSError:
-            logging.debug("Cannot stat %s, skipping", py_file.name)
-            continue
-        if file_stat.st_mode & 0o002:
-            logging.warning("Backend plugin %s is world-writable, skipping",
-                            py_file.name)
-            continue
-        if file_stat.st_uid != os.getuid():
-            logging.warning("Backend plugin %s not owned by current user, skipping",
-                            py_file.name)
-            continue
-        try:
-            spec = importlib.util.spec_from_file_location(
-                f"extra_backend.{py_file.stem}", py_file)
-            if spec is None or spec.loader is None:
-                continue
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)  # type: ignore[union-attr]
-        except Exception as e:
-            logging.debug("Extra backend load %s: %s", py_file.name, e)
+
+    def _log_failure(filename, exc):
+        logging.debug("Extra backend load %s: %s", filename, exc)
+
+    load_plugins(Path(extra_dir), 'extra_backend.', log_failure=_log_failure,
+                 strict_files=True)
