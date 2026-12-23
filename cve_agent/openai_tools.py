@@ -16,13 +16,13 @@ import stat
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path, PurePosixPath
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from shared import TEXT_ENCODING, TEXT_ERRORS
 
-from .openai_deadline import RuntimeTimeoutError
+from .openai_deadline import RuntimeTimeoutError, validate_bounded_ints
 
 MAX_TOOL_ARGUMENT_BYTES = 512 * 1024
 MAX_PATH_BYTES = 4096
@@ -149,30 +149,9 @@ class FileToolLimits:
     max_range_line_chars: int = MAX_RANGE_LINE_CHARS
 
     def __post_init__(self) -> None:
-        ceilings = {
-            "max_tool_argument_bytes": MAX_TOOL_ARGUMENT_BYTES,
-            "max_path_bytes": MAX_PATH_BYTES,
-            "max_file_read_bytes": MAX_FILE_READ_BYTES,
-            "max_inspectable_file_bytes": MAX_INSPECTABLE_FILE_BYTES,
-            "max_write_bytes": MAX_WRITE_BYTES,
-            "max_directory_entries": MAX_DIRECTORY_ENTRIES,
-            "max_search_files": MAX_SEARCH_FILES,
-            "max_search_bytes": MAX_SEARCH_BYTES,
-            "max_search_matches": MAX_SEARCH_MATCHES,
-            "max_search_line_bytes": MAX_SEARCH_LINE_BYTES,
-            "max_search_excerpt_chars": MAX_SEARCH_EXCERPT_CHARS,
-            "max_model_result_bytes": MAX_MODEL_RESULT_BYTES,
-            "max_query_bytes": MAX_QUERY_BYTES,
-            "max_patch_file_bytes": MAX_PATCH_FILE_BYTES,
-            "max_range_lines": MAX_RANGE_LINES,
-            "max_range_line_chars": MAX_RANGE_LINE_CHARS,
-        }
-        for name, ceiling in ceilings.items():
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError(f"{name} must be an integer")
-            if value < 1 or value > ceiling:
-                raise ValueError(f"{name} must be between 1 and {ceiling}")
+        ceilings: dict[str, int] = {
+            field.name: cast(int, field.default) for field in fields(self)}
+        validate_bounded_ints(self, ceilings)
         if self.max_model_result_bytes < 1024:
             raise ValueError("max_model_result_bytes must be at least 1024")
         if self.max_file_read_bytes > self.max_inspectable_file_bytes:
