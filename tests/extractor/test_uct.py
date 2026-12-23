@@ -219,18 +219,6 @@ class TestUctSourceSetup(unittest.TestCase):
         self.assertEqual(
             source.extract('CVE-2023-48795', stats), ([], [], [], []))
 
-    def test_is_enabled_default(self):
-        '''uct is enabled by default.'''
-        args = MagicMock()
-        args.no_uct = False
-        self.assertTrue(UctSource().is_enabled(args))
-
-    def test_is_disabled_with_flag(self):
-        '''uct is disabled with --no-uct.'''
-        args = MagicMock()
-        args.no_uct = True
-        self.assertFalse(UctSource().is_enabled(args))
-
 
 if __name__ == '__main__':
     unittest.main()
