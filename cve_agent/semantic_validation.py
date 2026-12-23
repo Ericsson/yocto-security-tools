@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import TypedDict
 
 from shared import build_git_env
+from shared.handoff import _suffix_related
 
 from .result import BuildStatus, SecurityStatus
 
@@ -686,19 +687,6 @@ def _validate_path(path: str) -> str:
             or any(part in {"", ".", ".."} for part in path.split("/"))):
         raise SemanticValidationError("semantic metadata contains an unsafe path")
     return PurePosixPath(path).as_posix()
-
-
-def _suffix_related(source: str, target: str) -> bool:
-    """Report whether two paths share enough trailing components to relate."""
-    source_parts = PurePosixPath(source).parts
-    target_parts = PurePosixPath(target).parts
-    common = 0
-    for left, right in zip(reversed(source_parts), reversed(target_parts),
-                           strict=False):
-        if left != right:
-            break
-        common += 1
-    return common >= min(2, len(source_parts), len(target_parts))
 
 
 def _tree_objects(workspace: Path, tree: str) -> dict[str, str]:

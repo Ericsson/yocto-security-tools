@@ -136,7 +136,6 @@ class AgentConfig:
     recipe: str | None = None
     backend: str = "kiro"
     backend_profile: str | None = None
-    backend_selector: str | None = None
     skip_sources: list[str] = field(default_factory=list)
     sign_off: bool = False
     no_knowledge: bool = False

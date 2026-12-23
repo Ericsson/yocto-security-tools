@@ -85,12 +85,6 @@ def current_validated_handoff() -> RepositoryHandoff | None:
     return _VALIDATED_HANDOFF.get()
 
 
-def current_validated_handoff_digest() -> str | None:
-    """Return only provenance established by full handoff validation."""
-    handoff = current_validated_handoff()
-    return None if handoff is None else handoff.critical_sha256
-
-
 def repository_handoff_path(workspace: Path) -> Path:
     """Derive the manifest beside corrector state, never from CWD."""
     return (workspace.parent.parent / "cve_corrector" / "handoffs"

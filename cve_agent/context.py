@@ -310,6 +310,21 @@ def _gather_context_for_exit_code(workspace_path: Path, exit_code: int,
     return _gather_analysis_context(workspace_path, cve_info)
 
 
+def _upstream_stat_section(workspace_path: Path, upstream_sha: str) -> tuple[str, str]:
+    """Return the upstream commit's ``--stat`` output and its reproducing command.
+
+    Shared by the conflict and analysis context gatherers: both need the
+    merge-aware diff flags, the ``git show --stat`` summary, and the command
+    string pointing at the full upstream diff; only the surrounding prose
+    differs.
+    """
+    flags = merge_diff_flags(workspace_path, upstream_sha)
+    upstream_stat = run_git_stdout(
+        ['show', *flags, '--stat', upstream_sha], cwd=workspace_path)
+    show_cmd = ' '.join(['git', 'show', *flags, upstream_sha])
+    return upstream_stat, show_cmd
+
+
 def _gather_conflict_context(workspace_path: Path, cve_info: dict) -> str:
     """Gather context for conflict resolution.
 
@@ -325,10 +340,7 @@ def _gather_conflict_context(workspace_path: Path, cve_info: dict) -> str:
     upstream_stat = ""
     show_cmd = f"git show {upstream_sha}"
     if upstream_sha:
-        flags = merge_diff_flags(workspace_path, upstream_sha)
-        upstream_stat = run_git_stdout(
-            ['show', *flags, '--stat', upstream_sha], cwd=workspace_path)
-        show_cmd = ' '.join(['git', 'show', *flags, upstream_sha])
+        upstream_stat, show_cmd = _upstream_stat_section(workspace_path, upstream_sha)
 
     conflicted_files = _get_conflicted_files(workspace_path)
     file_history = ""
@@ -525,12 +537,10 @@ def _gather_analysis_context(workspace_path: Path, cve_info: dict) -> str:
     upstream_sha = get_upstream_sha(cve_info, workspace_path)
     upstream_info = ""
     if upstream_sha:
-        flags = merge_diff_flags(workspace_path, upstream_sha)
-        upstream_stat = run_git_stdout(
-            ['show', *flags, '--stat', upstream_sha], cwd=workspace_path)
+        upstream_stat, show_cmd = _upstream_stat_section(workspace_path, upstream_sha)
         upstream_info = (
             f"\n### Upstream Commit (stat)\n```\n{upstream_stat}\n```\n"
-            f"Run `{' '.join(['git', 'show', *flags, upstream_sha])}` to see "
+            f"Run `{show_cmd}` to see "
             f"the full upstream diff."
         )
 

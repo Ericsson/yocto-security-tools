@@ -20,7 +20,6 @@ from cve_agent.session import (
     _log_session_start,
     _split_diff_by_file,
     _write_audit_log,
-    check_resolution_state,
     guarded_session,
     sum_session_credits,
 )
@@ -75,26 +74,6 @@ def run_kiro_session(context_file, workspace_path, allowed,
     result = _kiro.run_session(
         f"Read {context_file}", workspace_path, allowed, model, timeout, interactive)
     return result
-
-
-class TestCheckResolutionState:
-    def test_missing_workspace(self, tmp_path):
-        assert check_resolution_state(tmp_path / "gone") is True
-
-    @patch("subprocess.run")
-    def test_no_conflicts(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=0, stdout="M  file.c\n")
-        assert check_resolution_state(Path("/ws")) is True
-
-    @patch("subprocess.run")
-    def test_with_conflicts(self, mock_run, tmp_path):
-        mock_run.return_value = MagicMock(returncode=0, stdout="UU file.c\n")
-        assert check_resolution_state(tmp_path) is False
-
-    @patch("subprocess.run")
-    def test_git_error(self, mock_run, tmp_path):
-        mock_run.return_value = MagicMock(returncode=128, stdout="")
-        assert check_resolution_state(tmp_path) is False
 
 
 class TestExtractDiffHunks:
