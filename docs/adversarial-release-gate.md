@@ -23,13 +23,12 @@ One attempt proceeds through independently recorded states:
 3. optional provider preparation/probe, before source is sent;
 4. model turns through closed file, Git, build, and finish tools;
 5. trusted workflow/build result creation;
-6. reference-versus-generated semantic validation;
-7. cleanup that preserves durable evidence; and
-8. evaluation reporting from fresh immutable snapshots.
+6. reference-versus-generated semantic validation; and
+7. cleanup that preserves durable evidence.
 
 `workflow_status=completed` does not imply `security_status=verified`.
-`build_status=passed` proves only the tested build. Security acceptance in the
-evaluation harness is limited to `verified` and `equivalent`. Legacy
+`build_status=passed` proves only the tested build. Security acceptance is
+limited to `verified` and `equivalent`. Legacy
 `AGENT_RESOLVED` rows and cascade/union results are never relabeled as
 standalone backend successes.
 
@@ -60,14 +59,6 @@ live Ollama smoke remains opt-in and is not part of the release gate.
 | Initialization scale | `test_openai_preflight.py` covers large Vim/Go-style tracked state and precise bounded failure codes with zero provider calls. |
 | Progress and fallback | Progress, provider, and backend-loop tests prove finite no-progress handling, shared deadline/counters/call IDs/scope/baseline, eligible fallback, deterministic-host exclusion, and a second state check before fallback's first model request. |
 | Audit failure | Artifact, loop, and socket transcript-failure tests make transcript failure fatal, preserve the primary error, and remove untrusted terminal artifacts. |
-
-The evaluation integration suite checks independent clean worktrees, complete
-crossover cohorts, baseline-health denominators, same-campaign resume,
-deterministic reports, required artifacts, and the distinction between
-standalone and fallback-policy runs. Repository provenance is content-
-sensitive for tracked and untracked files. Git subprocess output is consumed
-incrementally and killed at the byte or deadline limit, so a hostile dirty
-tree cannot force unbounded capture.
 
 ## Adversarial authority review
 
@@ -117,8 +108,6 @@ external connection.
   insecure-HTTP opt-ins.
 - Provider capabilities and fallback are strict profile sections. Fallback is
   a separately evaluated policy, not evidence for either model alone.
-- Use `baseline-health-only`, then `single-backend-full` or full `crossover`.
-  Historical union/resume CSV data is diagnostic only.
 
 Unsupported or review-only cases include unregistered semantic reproducers,
 unprovable pre-existing fixes, uncertain/ambiguous source mappings, semantic
@@ -139,8 +128,7 @@ pytest -q tests/agent/test_result_schema.py tests/agent/test_artifacts.py \
   tests/agent/test_openai_patch_hunks.py tests/agent/test_semantic_validation.py \
   tests/agent/test_openai_progress.py tests/agent/test_openai_provider.py \
   tests/agent/test_openai_backend_loop.py \
-  tests/agent/test_openai_protocol_integration.py \
-  tests/integration/test_evaluation.py
+  tests/agent/test_openai_protocol_integration.py
 
 ruff check .
 mypy cve_agent cve_corrector cve_metadata_extractor shared

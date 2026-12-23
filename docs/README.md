@@ -37,7 +37,6 @@ Start with the tool you're using, then follow into the design docs as needed.
 | Doc | Covers |
 |-----|--------|
 | [Native OpenAI-compatible backend](openai-compatible-backend.md) | Ollama setup, API contract, configuration precedence, endpoint/key gates, and troubleshooting for the `openai` backend |
-| [Evaluation harness](evaluation-harness.md) | Reproducible backend/model benchmarking with fresh snapshots, crossover cohorts, and semantic success metrics |
 | [LLM backport capability suite](llm-backport-capability-suite.md) | Isolated scoring of a model's patch-adaptation ability, independent of Yocto/mirrors/corrector setup |
 | [Adversarial release gate](adversarial-release-gate.md) | Deterministic tests for known false positives and hostile model/provider/repository cases before a controlled evaluation release |
 

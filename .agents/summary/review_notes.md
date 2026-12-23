@@ -2,7 +2,7 @@
 
 _Last verified against source: `pyproject.toml` (version 1.2, `requires-python>=3.10`,
 coverage `fail_under=65`), `.github/workflows/ci.yml` (Python 3.10–3.14 + 3.15-dev
-experimental), and `cve_metadata_extractor/{uct,ubuntu}.py`._
+experimental), and `cve_metadata_extractor/uct.py`._
 
 ## Consistency Check
 
@@ -17,7 +17,7 @@ experimental), and `cve_metadata_extractor/{uct,ubuntu}.py`._
 | File format schemas (interfaces.md ↔ data_models.md) | ✅ No contradictions |
 | Environment variables listed consistently across files | ✅ Same set in interfaces.md and codebase_info.md |
 | Version, Python support, coverage threshold, CI matrix | ✅ Fixed this pass — see "Corrected This Pass" below |
-| Ubuntu CVE source description (uct.py vs ubuntu.py) | ✅ Fixed this pass — see below |
+| Ubuntu CVE source description (`uct.py`, default-on local clone) | ✅ Verified against source |
 
 ### Corrected This Pass
 
@@ -32,8 +32,7 @@ The following factual drift was found against source and corrected in
 | CI matrix | 3.9–3.12 | 3.10–3.14 required, 3.15-dev experimental (`continue-on-error`) |
 | Coverage threshold | 75% | 65% (`fail_under = 65`) |
 | `cve_metadata_extractor/uct.py` | Undocumented | Added — default-on Ubuntu CVE Tracker local clone (`is_enabled` returns `not args.no_uct`) |
-| `cve_metadata_extractor/ubuntu.py` | Implied always-available | Corrected — deprecated, disabled by default, opt-in via `--ubuntu-api` |
-| `--no-uct` / `--ubuntu-api` / `--no-ubuntu` flags | Missing from interfaces.md | Added |
+| `--no-uct` flag | Missing from interfaces.md | Added |
 
 ### ⚠️ Minor Notes
 
@@ -47,14 +46,14 @@ The following factual drift was found against source and corrected in
 
 ### ✅ Well-Covered Areas
 
-- All 4 source packages documented with per-file responsibilities, including all `cve_metadata_extractor` sources (debian, osv, cvelistv5/NVD, uct, ubuntu)
+- All 4 source packages documented with per-file responsibilities, including all `cve_metadata_extractor` sources (debian, osv, cvelistv5/NVD, uct)
 - Plugin interfaces fully specified with registration patterns
 - State machine and orchestration loop documented with diagrams
 - Exit code semantics and categorization (recoverable vs unrecoverable)
 - Security model (env filtering, plugin ownership checks, scope hooks)
 - JSON schemas for all inter-process data formats
 - CI/CD pipeline and pre-commit configuration
-- Native OpenAI-compatible backend (`openai_*` modules) — configuration, HTTP client, typed tools, host runtime, transcript/audit, evaluation harness
+- Native OpenAI-compatible backend (`openai_*` modules) — configuration, HTTP client, typed tools, host runtime, transcript/audit
 
 ### ⚠️ Areas With Limited Detail
 

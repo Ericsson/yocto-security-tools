@@ -11,7 +11,7 @@ sequenceDiagram
     participant AI as kiro-cli
 
     User->>Extractor: --yocto-summary cve-summary.json
-    Extractor->>Extractor: Query Debian, OSV, NVD, Ubuntu
+    Extractor->>Extractor: Query Debian, OSV, NVD, UCT
     Extractor-->>User: cve-metadata.json
 
     User->>Agent: --cve-id CVE-XXXX --cve-info cve-metadata.json --trust
@@ -39,8 +39,7 @@ flowchart TD
     Sources --> OSV["OSV API"]
     Sources --> NVD["NVD / CVEList V5"]
     Sources --> UCT["Ubuntu CVE Tracker (default)"]
-    Sources --> Ubuntu["Ubuntu API (deprecated, --ubuntu-api opt-in)"]
-    Debian & OSV & NVD & UCT & Ubuntu --> Merge["Merge & deduplicate"]
+    Debian & OSV & NVD & UCT --> Merge["Merge & deduplicate"]
     Merge --> Enrich["Enrich (component deduction)"]
     Enrich --> OECheck{"Check OE status?"}
     OECheck -->|yes| OEStatus["Query OE branches"]
@@ -179,11 +178,10 @@ After workflow/build completion, semantic validation independently compares
 the host-captured reference and generated trees. Exact and normalized-
 equivalent results can be security-accepted when required build/test evidence
 exists; missing prerequisites and runtime changes are rejected, while omitted
-tests and structural adaptations require review. Evaluation campaigns run
-each backend from a fresh identical snapshot and report these security states
-rather than treating workflow completion or historical union rows as fixes.
-See `docs/adversarial-release-gate.md` for the maintained A–L hostile-input
-matrix and controlled-evaluation release posture.
+tests and structural adaptations require review. Security acceptance is
+judged by these semantic states rather than by workflow completion or
+historical union/resume rows. See `docs/adversarial-release-gate.md` for the
+maintained A–L hostile-input matrix and controlled-evaluation release posture.
 
 ## Knowledge Base Workflow
 

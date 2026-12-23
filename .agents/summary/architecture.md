@@ -17,11 +17,10 @@ graph LR
         O["OSV API"]
         N["NVD / CVEList V5"]
         UCT["Ubuntu CVE Tracker (default)"]
-        U["Ubuntu Security API (deprecated, opt-in)"]
         Y["Yocto devtool"]
         AI["kiro-cli (AI)"]
     end
-    E --> D & O & N & UCT & U
+    E --> D & O & N & UCT
     C --> Y
     A --> AI
 ```
@@ -75,14 +74,17 @@ This design ensures:
 
 ## Plugin System
 
-Both the extractor and agent support runtime plugin discovery:
+Both the extractor and agent support runtime plugin discovery, through the
+same `shared.plugins.load_plugins()` helper (extractor:
+`CVE_EXTRA_SOURCES_DIR`, agent: `CVE_EXTRA_BACKENDS_DIR`):
 
 ```mermaid
 graph TD
     subgraph "Plugin Loading"
         dir["extra/ directory"]
         env["CVE_EXTRA_SOURCES_DIR / CVE_EXTRA_BACKENDS_DIR"]
-        loader["importlib.util.spec_from_file_location"]
+        loader["shared.plugins.load_plugins() ->
+importlib.util.spec_from_file_location"]
     end
     dir --> loader
     env -->|override| dir
@@ -90,12 +92,14 @@ graph TD
     loader -->|AIBackend| BR["_BACKENDS dict"]
 ```
 
-**Security controls**:
+**Security controls** (enforced in `shared/plugins.py`):
 - Directory must be owned by current user (`st_uid == os.getuid()`)
 - Directory must not be world-writable (`st_mode & 0o002 == 0`)
+- Backend loader only (`strict_files=True`): each plugin file must be owned by
+  the current user, not world-writable, and not a symlink. Extractor source
+  plugins may be symlinks.
 - Files starting with `_` are skipped
 - Load errors are caught and logged (no crash)
-- Backend loader additionally rejects symlinks and world-writable files
 
 Built-in agent backends (`kiro`, `claude`, and `openai`) are imported lazily
 by `cve_agent.backend._ensure_builtin_backends()`. `AIBackend.configure()` is

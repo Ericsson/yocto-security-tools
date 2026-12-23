@@ -115,8 +115,8 @@ runs.
 
 [docs/README.md](docs/README.md) indexes everything: per-tool references,
 configuration, and the design docs covering the result schema, agent artifacts,
-preflight checks, the corrector-to-agent handoff, safe patch transfer, semantic
-security validation, and the evaluation harness.
+preflight checks, the corrector-to-agent handoff, safe patch transfer, and
+semantic security validation.
 
 ## Plugins
 
