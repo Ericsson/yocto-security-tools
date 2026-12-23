@@ -37,3 +37,8 @@ def redact_openai_text(value: str, secrets: Iterable[str] = ()) -> str:
     for secret in sorted({secret for secret in secrets if secret}, key=len, reverse=True):
         redacted = redacted.replace(secret, "[REDACTED]")
     return redacted
+
+
+def bounded_reason(text: str, limit: int = 512) -> str:
+    """Collapse whitespace and truncate *text* to a bounded, log-safe length."""
+    return " ".join(text.split())[:limit]

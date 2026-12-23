@@ -15,11 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from cve_agent.backport_capability import (
+from .backport_capability import (
     QualificationPolicy,
     qualify_capability_model,
 )
-
 from .backport_capability_support import builtin_live_cases, run_live_attempt
 
 pytestmark = [
