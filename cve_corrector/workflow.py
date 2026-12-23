@@ -207,14 +207,19 @@ def _kill_bitbake_server() -> None:
     time.sleep(2)
 
 
+def _current_branch(path: Path) -> str:
+    """Return the current branch name at ``path``, or '' if detached/unknown."""
+    result = run_cmd_capture(['git', 'branch', '--show-current'], cwd=path)
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
 def _ensure_devtool_branch(workspace_path: Path) -> None:
     """Ensure the workspace source tree is on the devtool branch.
 
     After agent conflict resolution, the tree may be left on the CVE branch.
     devtool finish requires the devtool branch to generate patches correctly.
     """
-    result = run_cmd_capture(['git', 'branch', '--show-current'], cwd=workspace_path)
-    current = result.stdout.strip() if result.returncode == 0 else ''
+    current = _current_branch(workspace_path)
     if current != 'devtool':
         logger.warning("⚠ Agent switched to %s branch — forcing back to devtool",
                        current or '(detached)')
@@ -228,9 +233,7 @@ def _ensure_layer_branch(meta_layer: Path) -> None:
     devtool finish commits into the meta-layer, which requires a branch.
     A detached HEAD causes a cryptic git failure at the end of the workflow.
     """
-    result = run_cmd_capture(['git', 'branch', '--show-current'], cwd=meta_layer)
-    branch = result.stdout.strip() if result.returncode == 0 else ''
-    if not branch:
+    if not _current_branch(meta_layer):
         raise GitError(
             f"Meta-layer {meta_layer} has detached HEAD. "
             f"Check out a branch (e.g. 'git checkout <branch>') before running."
@@ -268,8 +271,7 @@ def _run_build_step(state: WorkflowState) -> None:
     before_build = _capture_tracked_paths(state.workspace_path)
     build_result = run_cmd(['devtool', 'build', state.recipe])
     after_build = _capture_tracked_paths(state.workspace_path)
-    state.known_generated_paths = sorted(
-        set(state.known_generated_paths) | (after_build - before_build))
+    _track_generated_paths(state, before_build, after_build)
     if build_result != 0:
         save_progress(state, 'build_after_patch')
         print_build_failure_instructions(state.workspace_path, state.recipe)
@@ -282,6 +284,12 @@ def _capture_tracked_paths(workspace_path: Path) -> set[str]:
         return set()
     from shared.handoff import capture_handoff_state
     return set(capture_handoff_state(workspace_path).tracked_paths)
+
+
+def _track_generated_paths(state: WorkflowState, before: set[str], after: set[str]) -> None:
+    """Merge paths that appeared between ``before`` and ``after`` into state."""
+    state.known_generated_paths = sorted(
+        set(state.known_generated_paths) | (after - before))
 
 
 def _log_ptest_debug_conf() -> None:
@@ -308,14 +316,12 @@ def _run_ptest_step(state: WorkflowState) -> str | None:
         ptest_after = run_ptest(state.recipe)
     except BuildPreexistingError:
         after_ptest = _capture_tracked_paths(state.workspace_path)
-        state.known_generated_paths = sorted(
-            set(state.known_generated_paths) | (after_ptest - before_ptest))
+        _track_generated_paths(state, before_ptest, after_ptest)
         save_progress(state, 'build_after_patch')
         print_build_failure_instructions(state.workspace_path, state.recipe)
         raise BuildError(f"Test image build failed for {state.recipe}") from None
     after_ptest = _capture_tracked_paths(state.workspace_path)
-    state.known_generated_paths = sorted(
-        set(state.known_generated_paths) | (after_ptest - before_ptest))
+    _track_generated_paths(state, before_ptest, after_ptest)
     # Persist the post-patch summary — which includes the `Failing cases:` list
     # — to state *before* any save_progress/raise below, so a regression
     # surfaces the exact failing cases in the agent's context (save_progress
@@ -1011,7 +1017,7 @@ def initialize_cve_workflow(
 
     if series:
         success, successful_hash, best_series = apply_series(
-            workspace_path, series, require_all=config.require_all_commits)
+            workspace_path, series)
         if success:
             # Preserve commit list for patch metadata (Upstream-Status per patch)
             for pr_series in series:
