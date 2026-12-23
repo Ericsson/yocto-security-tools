@@ -473,17 +473,17 @@ class TestCheckCveStatus:
     def test_finds_matching_patch(self, mock_run):
         mock_run.return_value = MagicMock(
             returncode=0,
-            stdout='SRC_URI="file://CVE-2024-1234.patch file://defconfig"\n')
+            stdout='file://CVE-2024-1234.patch file://defconfig\n')
         result = check_cve_patch_in_src_uri("busybox", "CVE-2024-1234")
         assert result == "CVE-2024-1234.patch"
         mock_run.assert_called_once_with(
-            ['bitbake-getvar', 'SRC_URI', '-r', 'busybox'])
+            ['bitbake-getvar', 'SRC_URI', '-r', 'busybox', '--value'])
 
     @patch("cve_corrector.bitbake_ops.run_cmd_capture")
     def test_case_insensitive_match(self, mock_run):
         mock_run.return_value = MagicMock(
             returncode=0,
-            stdout='SRC_URI="file://cve-2024-1234.patch"\n')
+            stdout='file://cve-2024-1234.patch\n')
         result = check_cve_patch_in_src_uri("busybox", "CVE-2024-1234")
         assert result == "cve-2024-1234.patch"
 
@@ -491,7 +491,7 @@ class TestCheckCveStatus:
     def test_ignores_subdir_prefix_and_params(self, mock_run):
         mock_run.return_value = MagicMock(
             returncode=0,
-            stdout='SRC_URI="file://patches/CVE-2024-1234.patch;striplevel=1"\n')
+            stdout='file://patches/CVE-2024-1234.patch;striplevel=1\n')
         result = check_cve_patch_in_src_uri("busybox", "CVE-2024-1234")
         assert result == "CVE-2024-1234.patch"
 
@@ -499,7 +499,7 @@ class TestCheckCveStatus:
     def test_no_match_returns_none(self, mock_run):
         mock_run.return_value = MagicMock(
             returncode=0,
-            stdout='SRC_URI="file://other-fix.patch file://defconfig"\n')
+            stdout='file://other-fix.patch file://defconfig\n')
         assert check_cve_patch_in_src_uri("busybox", "CVE-2024-1234") is None
 
     @patch("cve_corrector.bitbake_ops.run_cmd_capture")
@@ -507,7 +507,7 @@ class TestCheckCveStatus:
         """A patch for a different CVE must not be treated as a match."""
         mock_run.return_value = MagicMock(
             returncode=0,
-            stdout='SRC_URI="file://CVE-2024-99999.patch"\n')
+            stdout='file://CVE-2024-99999.patch\n')
         assert check_cve_patch_in_src_uri("busybox", "CVE-2024-1234") is None
 
     @patch("cve_corrector.bitbake_ops.run_cmd_capture")
