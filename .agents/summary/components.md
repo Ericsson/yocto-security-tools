@@ -8,8 +8,11 @@ graph TB
         exit_codes["exit_codes.py"]
         paths["paths.py"]
         json_cache["json_cache.py"]
+        atomic["atomic.py"]
         shared_handoff["handoff.py"]
         shared_patch["patch.py"]
+        plugins["plugins.py"]
+        git_runner["git_runner.py"]
         url_parser["url_parser.py"]
         shared_init["__init__.py (build_git_env)"]
     end
@@ -21,7 +24,6 @@ graph TB
         osv["osv.py"]
         cvelistv5["cvelistv5.py"]
         uct["uct.py"]
-        ubuntu["ubuntu.py"]
         oe_status["oe_status.py"]
         mirrors["mirrors.py"]
         ext_config["config.py"]
@@ -61,7 +63,6 @@ graph TB
         result["result.py"]
         artifacts["artifacts.py"]
         semantic_validation["semantic_validation.py"]
-        evaluation["evaluation.py"]
     end
 ```
 
@@ -72,8 +73,11 @@ graph TB
 | `exit_codes.py` | Single source of truth for all exit codes (0–17) |
 | `paths.py` | XDG-compliant `data_dir()` and `cache_dir()` with env overrides |
 | `json_cache.py` | Gzip-compressed JSON cache with atomic writes (`cache_load`, `cache_dump`) |
+| `atomic.py` | `atomic_write_text()` / `atomic_write_bytes()` — temp sibling file + `os.replace()`, fsynced before the rename |
 | `handoff.py` | Versioned corrector-to-agent repository state and scope contract |
 | `patch.py` | Shared patch metadata annotation, format-patch subject parsing, commit subject lookup, and cherry-pick SHA extraction |
+| `plugins.py` | `load_plugins()` — the single `extra/` `.py` auto-discovery helper used by both the extractor's `CVE_EXTRA_SOURCES_DIR` and the agent's `CVE_EXTRA_BACKENDS_DIR`, with per-directory ownership/world-writable checks and opt-in per-file checks (`strict_files`, backends only) |
+| `git_runner.py` | `has_in_progress_operation()` and other shared Git subprocess helpers used by `cve_corrector/git_ops.py` |
 | `url_parser.py` | Structure-aware commit-URL parsing (GitHub/GitLab, cgit, gitweb, Gitiles, kernel.org shortlinks, Pagure, SourceForge, Fossil), extract hashes, fetch PR commit lists. `HASH_RE` is shared and intentionally unanchored — `cve_metadata_extractor/debian.py` scans free-text notes with `findall()` |
 | `__init__.py` | `GIT_ENV_ALLOWLIST` and `build_git_env()` for safe subprocess environments |
 
@@ -81,14 +85,13 @@ graph TB
 
 | File | Responsibility |
 |------|---------------|
-| `sources.py` | `CveSource` base class, `SOURCE_REGISTRY`, plugin auto-discovery |
+| `sources.py` | `CveSource` base class, `SOURCE_REGISTRY`; plugin auto-discovery delegates to `shared.plugins.load_plugins()` |
 | `processing.py` | `process_cve()` — orchestrates extraction across all enabled sources |
 | `cve_sources.py` | `load_cves_from_sources()` — reads cve-summary.json or VEX input |
 | `debian.py` | Debian Security Tracker: DSA parsing, patch extraction from .debian.tar |
 | `osv.py` | OSV API: query by CVE, extract fix commits and references |
 | `cvelistv5.py` | CVEList V5 + NVD: local git clone, JSON parsing, reference extraction |
 | `uct.py` | Ubuntu CVE Tracker (local git clone): default-on Ubuntu source (`is_enabled` returns `not args.no_uct`); reads records directly from `active`/`retired` dirs, avoiding per-CVE HTTP calls |
-| `ubuntu.py` | Legacy Ubuntu Security API (one HTTP request per CVE to ubuntu.com): **deprecated, disabled by default** — `is_enabled` returns `bool(args.ubuntu_api)`; opt in with `--ubuntu-api` for comparison against `uct.py` |
 | `oe_status.py` | Check if CVE is already fixed in OE branches (git log search) |
 | `mirrors.py` | Create/update local git mirrors of upstream source repos |
 | `config.py` | Load config.json with XDG path resolution and caching |
@@ -103,7 +106,7 @@ graph TB
 | `state.py` | `WorkflowState` dataclass, exception hierarchy, state persistence |
 | `cherry_pick.py` | Cherry-pick strategies: single commit, series, least-conflict selection |
 | `blame.py` | `git blame` analysis to determine if CVE is applicable to recipe version |
-| `git_ops.py` | Git operations: checkout, tag matching, monorepo detection, strip level |
+| `git_ops.py` | Git operations: checkout, tag matching, monorepo detection; delegates in-progress-operation detection to `shared.git_runner.has_in_progress_operation()` |
 | `bitbake_ops.py` | BitBake integration: meta-layer resolution, mirror lookup, workspace cleanup |
 | `recipe_ops.py` | Recipe file manipulation: SRC_URI patching, bbappend handling, patch naming |
 | `patch_ops.py` | Workflow-aware patch processing; delegates metadata edits and format-patch helpers to `shared.patch` |
@@ -150,7 +153,6 @@ graph TB
 | `handoff.py` | Validation and activation of the corrector's trusted repository handoff |
 | `result.py` | Versioned workflow, build, security, and failure outcomes |
 | `semantic_validation.py` | Reference/generated diff evidence and independent security-status decision |
-| `evaluation.py` | Immutable campaign manifests, fresh-snapshot execution, metrics, and deterministic reports |
 | `context.py` | Build AI prompt context: conflict details, build logs, ptest results, knowledge |
 | `knowledge.py` | `KnowledgeBase` class: store/retrieve resolution patterns with file-locking |
 | `review.py` | Post-resolution review: diff display, commit amendment, approval workflow |
@@ -163,7 +165,11 @@ graph TB
 
 ## extra/
 
-Plugin directory (`.gitignore`'d). Contains symlinks to private plugins. Auto-discovered at runtime by both extractor (`CveSource`) and agent (`AIBackend`).
+Plugin directory (`.gitignore`'d). Auto-discovered at runtime by both
+extractor (`CveSource`) and agent (`AIBackend`) through the shared
+`shared.plugins.load_plugins()` helper. The backend loader also rejects
+symlinked, world-writable, or not-current-user-owned plugin files
+(`strict_files=True`); extractor source plugins may be symlinks.
 
 ## tests/
 
@@ -172,10 +178,9 @@ Plugin directory (`.gitignore`'d). Contains symlinks to private plugins. Auto-di
 | `tests/agent/` | Orchestration, session, backend, context, knowledge, review, git, security |
 | `tests/agent/test_openai_compatibility.py` | CLI/env/docs/instruction/Ollama-shape compatibility contract |
 | `tests/agent/test_openai_protocol_integration.py` | Disposable socket-to-runtime success/failure, authority, cleanup, and redaction flows |
-| `tests/integration/test_evaluation.py` | Offline campaign, provenance, comparison, resume, and deterministic-report gate |
 | `tests/agent/test_openai_live.py` | Explicitly opted-in disposable Ollama read/finish smoke; skipped by default |
 | `tests/corrector/` | Workflow, cherry-pick, blame, git ops, recipe ops, state, ptest, monorepo |
-| `tests/extractor/` | Each source (debian, osv, cvelistv5, ubuntu), processing, utils |
+| `tests/extractor/` | Each source (debian, osv, cvelistv5, uct), processing, utils |
 | `tests/shared/` | URL parser, patch helpers, conftest fixtures |
 | `tests/integration/` | Shell-based end-to-end tests with real git repos |
 | `tests/conftest.py` | Shared fixtures: mock bitbake env, workspace/repo factories |

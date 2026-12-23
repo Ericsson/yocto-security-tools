@@ -5,11 +5,10 @@ Yocto/OE-Core checkout. These require a full build environment and are not
 run in CI.
 
 > **Comparison warning:** `test_cve_corrector.sh` is the historical
-> `resume-compatible-legacy` runner. Its cumulative resume output must not be
-> reported as a standalone backend/model comparison. New crossover,
-> baseline-health, fallback-policy, and stability campaigns use
-> `cve_agent.evaluation`; see
-> [the evaluation guide](../../docs/evaluation-harness.md).
+> resume-compatible cumulative runner. Its cumulative resume output must not
+> be reported as a standalone backend/model comparison; see
+> [Comparing two models' bulk campaigns](#comparing-two-models-bulk-campaigns)
+> below for a comparison that is.
 
 ## Prerequisites
 

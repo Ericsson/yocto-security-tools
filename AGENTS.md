@@ -10,16 +10,18 @@
 │   ├── exit_codes.py            # Exit codes 0–17 (single source of truth)
 │   ├── paths.py                 # XDG Base Directory paths (data_dir, cache_dir)
 │   ├── json_cache.py            # Gzip-compressed JSON cache (atomic writes)
+│   ├── atomic.py                # Atomic text/bytes file writes (temp sibling + os.replace)
 │   ├── handoff.py               # Corrector-to-agent repository state contract
 │   ├── patch.py                 # Shared patch metadata and format-patch helpers
+│   ├── plugins.py               # load_plugins(): extra/ *.py auto-discovery with
+│   │                            # dir ownership/world-writable checks (+ per-file for backends)
 │   └── url_parser.py            # URL → commit hash/PR extraction
 ├── cve_metadata_extractor/      # Tool 1: find fix commits
-│   ├── sources.py               # CveSource base + SOURCE_REGISTRY + plugin loader
+│   ├── sources.py               # CveSource base + SOURCE_REGISTRY; plugin loading via shared/plugins.py
 │   ├── cve_sources.py           # Input loading (cve-summary.json, VEX)
 │   ├── oe_status.py             # Check CVE status in OE branches
-│   ├── debian.py / osv.py / cvelistv5.py / uct.py / ubuntu.py  # Data sources
-│   │                            # (uct.py = Ubuntu CVE Tracker local clone, default-on;
-│   │                            #  ubuntu.py = legacy per-CVE HTTP API, deprecated/opt-in via --ubuntu-api)
+│   ├── debian.py / osv.py / cvelistv5.py / uct.py  # Data sources
+│   │                            # (uct.py = Ubuntu CVE Tracker local clone, default-on)
 │   └── config.json              # Public URLs (override via CVE_EXTRACTOR_CONFIG)
 ├── cve_oe_backport/             # Standalone OE patch + bbappend generator
 │   ├── backport.py              # Cache/metadata inputs, shared patch annotation, layer output
@@ -46,7 +48,6 @@
 │   ├── result.py                # Versioned workflow/build/security outcomes
 │   ├── artifacts.py             # Durable per-attempt audit artifacts
 │   ├── semantic_validation.py   # Offline security-equivalence gate
-│   ├── evaluation.py            # Reproducible backend campaign harness
 │   ├── context.py / knowledge.py / review.py
 │   ├── commit_notes.py          # Length budget for the AI's `Conflicts
 │   │                            # Resolved:` notes (commit-msg hook + gate)

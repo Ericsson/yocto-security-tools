@@ -432,7 +432,8 @@ orchestrator-compatible forms are:
   "nvd_branch": "string",
   "oe_branches": ["string"],
   "osv_api": "string (base URL)",
-  "ubuntu_api": "string (base URL)",
+  "uct_url": "string (git URL)",
+  "uct_branch": "string",
   "snapshot_api": "string (base URL)"
 }
 ```
