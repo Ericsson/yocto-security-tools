@@ -234,3 +234,18 @@ class TestMergeReferences(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_load_pr_cache_updates_dict_seen_by_importers(monkeypatch):
+    """__main__ imports PR_CACHE by name; loading must not rebind it to a new dict."""
+    import cve_metadata_extractor.__main__ as extractor_main
+    from cve_metadata_extractor import utils
+
+    monkeypatch.setattr(utils, 'PR_CACHE', {})
+    monkeypatch.setattr(extractor_main, 'PR_CACHE', utils.PR_CACHE)
+    monkeypatch.setattr('shared.json_cache.cache_load',
+                        lambda _path: {'https://github.com/o/r/pull/1': ['abc']})
+
+    utils.load_pr_cache()
+
+    assert extractor_main.PR_CACHE == {'https://github.com/o/r/pull/1': ['abc']}

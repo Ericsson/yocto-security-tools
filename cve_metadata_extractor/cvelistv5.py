@@ -9,11 +9,8 @@ import os
 from .mirrors import ensure_data_repo
 from .sources import SOURCE_REGISTRY, CveSource
 from .utils import (
-    _GITLAB_ISSUE_RE,
-    extract_commit_hash,
     poc_ref,
-    process_gitlab_issue_url,
-    process_pr_url,
+    resolve_url_refs,
     tag_results,
 )
 
@@ -32,13 +29,9 @@ def _process_references(refs, patch_links, hashes, series, references):
         tags = ref.get('tags') or []
         is_poc = any(t.lower() in ('exploit', 'poc') for t in tags)
         references.append(poc_ref(url) if is_poc else url)
-        if '/pull/' in url:
-            process_pr_url(url, series)
-        elif _GITLAB_ISSUE_RE.match(url):
-            process_gitlab_issue_url(url, series)
         if 'tags' in ref and 'patch' in ref['tags']:
             patch_links.append({'url': url, 'tags': ', '.join(ref['tags'])})
-        h = extract_commit_hash(url)
+        h = resolve_url_refs(url, series)
         if h:
             hashes.append({'hash': h, 'url': url})
 
