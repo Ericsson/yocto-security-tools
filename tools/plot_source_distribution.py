@@ -57,6 +57,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _plot_common import require_matplotlib  # noqa: E402
+
 # Ground truth: the exact set of source names registered by the public
 # cve-metadata-extractor tool itself (cve_metadata_extractor/*.py ->
 # SOURCE_REGISTRY.append()/.extend() calls: debian.py, osv.py, ubuntu.py,
@@ -673,14 +677,7 @@ def main() -> int:
                               'their names')
     args = parser.parse_args()
 
-    try:
-        import matplotlib  # noqa: F401
-    except ImportError:
-        print("error: matplotlib is required for this script but is not installed.\n"
-              "This is a standalone dev tool; matplotlib is intentionally not a runtime\n"
-              "dependency of yocto-security-tools. Install it with:\n\n"
-              "    pip install matplotlib\n", file=sys.stderr)
-        return 1
+    require_matplotlib()
 
     if not args.metadata_file.is_file():
         print(f"error: file not found: {args.metadata_file}", file=sys.stderr)

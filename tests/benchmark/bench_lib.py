@@ -10,6 +10,7 @@ so difficulty tiers stay easy to eyeball and retune.
 from __future__ import annotations
 
 import csv
+import glob
 import json
 import os
 import re
@@ -940,6 +941,32 @@ def _common_file_count(differences_text: str) -> int:
     return original_count - missing
 
 
+
+
+# --- Reference patch discovery ----------------------------------------------
+
+def reference_patches(results_dir: Path, cve_id: str, prefix: str) -> list[Path]:
+    """Return the saved reference copies of the recipe's original patches.
+
+    Mirrors ``compare_patches_detailed``'s selection in
+    ``tests/integration/test_common.sh``: the ``<prefix>_<cve>_*`` copies,
+    minus comparison outputs and agent copies. Shared by
+    ``judge_campaign.py`` (``prefix='full'``) and ``backfill_diffs.py``
+    (``prefix='bench'``), whose saved copies differ only in that prefix.
+
+    Args:
+        results_dir: Directory the copies were saved into.
+        cve_id: CVE identifier.
+        prefix: Filename prefix the run used for its saved copies.
+
+    Returns:
+        Matching paths, sorted.
+    """
+    pattern = f"{prefix}_{glob.escape(cve_id)}_*.patch"
+    return [
+        path for path in sorted(results_dir.glob(pattern))
+        if not path.name.endswith("_diff.patch") and "_agent_" not in path.name
+    ]
 
 
 # --- Judge phase (phase 2) ---------------------------------------------------

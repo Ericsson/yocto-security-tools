@@ -48,6 +48,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import _plot_common  # noqa: E402
+from _plot_common import read_judge_csv  # noqa: E402
+
 RANK_ORDER = {
     'identical': 0,
     'stylistic': 1,
@@ -72,39 +77,37 @@ REVIEW_STATUSES = ('SECURITY_REVIEW_REQUIRED', 'WORKFLOW_COMPLETED_UNVERIFIED')
 FAILED_TO_GENERATE = 'failed-to-generate'
 AGENT_RESOLVED_UNJUDGED = 'agent-resolved'
 
-GROUP_EQUIVALENT = 'equivalent to the reference'
-GROUP_DIVERGENT = 'meaningfully different'
-GROUP_NOT_COMPARABLE = 'no comparable patch'
+GROUP_EQUIVALENT = _plot_common.GROUP_EQUIVALENT
+GROUP_DIVERGENT = _plot_common.GROUP_DIVERGENT
+GROUP_NOT_COMPARABLE = _plot_common.GROUP_NOT_COMPARABLE
 GROUP_FAILED = 'failed to generate a patch'
 GROUP_UNJUDGED = 'resolved, verified (not judged)'
-GROUP_OTHER = 'other / unrecognised verdict'
+GROUP_OTHER = _plot_common.GROUP_OTHER
 
-# Same verdict -> (group, label) as plot_judge_results.py's VERDICTS, so a
-# verdict means the same thing, and draws in the same color, in both charts.
+# Same verdict -> (group, label) as plot_judge_results.py's VERDICTS (shared
+# via _plot_common), extended with two pseudo-verdicts that have no judge
+# rating at all, so a verdict means the same thing, and draws in the same
+# color, in both charts.
 VERDICTS = {
-    'identical': (GROUP_EQUIVALENT, 'identical to the reference'),
-    'stylistic': (GROUP_EQUIVALENT, 'stylistic difference only'),
-    'comment-only': (GROUP_EQUIVALENT, 'comment-only difference'),
-    'structural-only': (GROUP_EQUIVALENT, 'only the touched files differ'),
-    'meaningful': (GROUP_DIVERGENT, 'meaningful difference'),
-    'no-patch': (GROUP_NOT_COMPARABLE, 'no patch committed'),
-    'no-reference': (GROUP_NOT_COMPARABLE, 'no reference patch'),
-    'file-mismatch': (GROUP_NOT_COMPARABLE, 'no files in common'),
+    **_plot_common.VERDICTS,
     FAILED_TO_GENERATE: (GROUP_FAILED, 'failed to generate a patch'),
     AGENT_RESOLVED_UNJUDGED: (GROUP_UNJUDGED, 'resolved, verified (not judged)'),
 }
 VERDICT_ORDER = list(VERDICTS)
 
-# Okabe-Ito palette, matching plot_judge_results.py's GROUP_COLORS exactly;
+# Okabe-Ito palette, matching plot_judge_results.py's GROUP_COLORS exactly
+# (shared via _plot_common) for the three verdict groups both tools draw;
 # the two extra groups reuse plot_corrector_results.py's "failed (AI)" and
-# "agent-resolved (verified)" colors.
+# "agent-resolved (verified)" colors. Built key by key (not by merging
+# _plot_common.GROUP_COLORS, which already has GROUP_OTHER at the end) so
+# GROUP_OTHER keeps sorting last here too.
 GROUP_COLORS = {
-    GROUP_EQUIVALENT: '#009E73',
-    GROUP_DIVERGENT: '#E69F00',
-    GROUP_NOT_COMPARABLE: '#56B4E9',
+    GROUP_EQUIVALENT: _plot_common.GROUP_COLORS[GROUP_EQUIVALENT],
+    GROUP_DIVERGENT: _plot_common.GROUP_COLORS[GROUP_DIVERGENT],
+    GROUP_NOT_COMPARABLE: _plot_common.GROUP_COLORS[GROUP_NOT_COMPARABLE],
     GROUP_FAILED: '#D55E00',
     GROUP_UNJUDGED: '#0072B2',
-    GROUP_OTHER: '#999999',
+    GROUP_OTHER: _plot_common.GROUP_COLORS[GROUP_OTHER],
 }
 
 OUTCOME_A_BETTER = 'model A closer to reference'
@@ -151,28 +154,6 @@ def read_review_rows(results_dir: Path, csv_name: str = 'results_full.csv') -> s
     return {cve for cve, status in read_statuses(results_dir, csv_name).items()
             if status in REVIEW_STATUSES}
 
-
-def read_judge_csv(path: Path) -> dict[str, str]:
-    """Return ``{cve_id: judgment}`` for one ``judge_results.csv``.
-
-    Args:
-        path: Path to the judge results CSV.
-
-    Returns:
-        The judgment per CVE that has one (rows with an empty judgment, which
-        should not occur in a finished run, are skipped).
-
-    Raises:
-        SystemExit: If the file is missing or has no ``cve_id``/``judgment`` column.
-    """
-    if not path.is_file():
-        raise SystemExit(f'error: {path} does not exist')
-    with path.open(newline='', encoding='utf-8') as fh:
-        reader = csv.DictReader(fh)
-        fields = reader.fieldnames or ()
-        if 'cve_id' not in fields or 'judgment' not in fields:
-            raise SystemExit(f'error: {path} has no cve_id/judgment columns')
-        return {row['cve_id']: row['judgment'] for row in reader if row['judgment']}
 
 
 def rank_of(judgment: str) -> int:
@@ -650,12 +631,7 @@ def parse_judge_arg(spec: str) -> tuple[str, Path]:
     Raises:
         SystemExit: If the spec has no ``=`` or no model name.
     """
-    if '=' not in spec:
-        raise SystemExit(f"error: '{spec}' is not model=path")
-    model, _, raw_path = spec.partition('=')
-    if not model:
-        raise SystemExit(f"error: '{spec}' has no model name before '='")
-    return model, Path(raw_path)
+    return _plot_common.parse_name_path_arg(spec, 'model=path')
 
 
 def main() -> None:
