@@ -5,15 +5,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import subprocess
-import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from shared import TEXT_ENCODING, TEXT_ERRORS, build_git_env
+from shared.atomic import atomic_write_text
 
 HANDOFF_SCHEMA_VERSION = 2
 MAX_HANDOFF_PATHS = 100_000
@@ -220,20 +219,8 @@ def read_handoff(path: Path) -> RepositoryHandoff:
 def write_handoff(path: Path, manifest: RepositoryHandoff) -> None:
     manifest.validate()
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent, prefix=".handoff-", suffix=".json")
-    temporary = Path(temporary_name)
-    try:
-        os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            json.dump(manifest.to_dict(), output, sort_keys=True, indent=2)
-            output.write("\n")
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(temporary, path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+    text = json.dumps(manifest.to_dict(), sort_keys=True, indent=2) + "\n"
+    atomic_write_text(path, text)
 
 
 def capture_handoff_state(workspace: Path) -> CapturedHandoffState:
