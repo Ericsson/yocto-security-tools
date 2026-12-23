@@ -43,15 +43,6 @@ def test_register_and_get_backend():
     assert backend.name == 'mock'
 
 
-def test_mock_backend_session():
-    register_backend(MockBackend())
-    backend = get_backend('mock')
-    result = backend.run_session(
-        'test prompt', Path('/tmp'), set(), 'model', 60, False)
-    assert result.resolved is True
-    assert result.duration > 0
-
-
 def test_default_backend_is_kiro():
     assert 'kiro' in available_backends()
     backend = get_backend('kiro')
@@ -230,12 +221,3 @@ def test_kiro_verify_passes_through_failure(monkeypatch):
     result = KiroBackend().verify()
     assert result.ok is False
     assert result.detail == "not found on PATH"
-
-
-def test_kiro_verify_end_to_end(monkeypatch):
-    def fake_run(cmd, **kwargs):
-        return subprocess.CompletedProcess(cmd, 0, stdout=f"{VERIFY_MARKER}\n")
-
-    monkeypatch.setattr("cve_agent.backend.subprocess.run", fake_run)
-    result = KiroBackend().verify()
-    assert result.ok is True

@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from cve_agent import AgentConfig, CveResult, ResultStatus
 from cve_agent.__main__ import _log_result
 from cve_agent.backend import SessionResult
@@ -82,10 +84,11 @@ class TestWriteAuditLog:
 
 
 class TestLogResult:
-    def test_no_bbpath_noop(self):
+    def test_no_bbpath_noop(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
         with patch.dict(os.environ, {}, clear=True):
             _log_result(_cfg(), CveResult('CVE-1', ResultStatus.SUCCESS))
-        # Should not raise
+        assert not (tmp_path / 'workspace').exists()
 
     def test_writes_correct_format(self, tmp_path):
         log_dir = tmp_path / 'workspace' / 'cve_agent'
@@ -118,12 +121,13 @@ class TestSessionLogs:
         _log_session_start(tmp_path, Path('/ctx.md'))
         assert 'SESSION START' in (tmp_path / 'sessions.log').read_text()
 
-    def test_log_end_resolved(self, tmp_path):
-        _log_session_end(tmp_path, SessionResult(resolved=True, duration=5.0))
+    @pytest.mark.parametrize("resolved,duration,expected_marker,expected_duration_text", [
+        (True, 5.0, 'RESOLVED', '5.0s'),
+        (False, 3.0, 'UNRESOLVED', '3.0s'),
+    ])
+    def test_log_end(self, tmp_path, resolved, duration, expected_marker,
+                      expected_duration_text):
+        _log_session_end(tmp_path, SessionResult(resolved=resolved, duration=duration))
         content = (tmp_path / 'sessions.log').read_text()
-        assert 'RESOLVED' in content
-        assert '5.0s' in content
-
-    def test_log_end_unresolved(self, tmp_path):
-        _log_session_end(tmp_path, SessionResult(resolved=False, duration=3.0))
-        assert 'UNRESOLVED' in (tmp_path / 'sessions.log').read_text()
+        assert expected_marker in content
+        assert expected_duration_text in content

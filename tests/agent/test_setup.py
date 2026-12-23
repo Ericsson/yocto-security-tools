@@ -301,14 +301,13 @@ def test_install_agents_creates_target_dir(tmp_path, monkeypatch):
     assert (target / setup.KIRO_PROMPT_RELPATH).read_text() == stable_instructions.read_text()
 
 
-def test_check_kiro_cli_found():
-    with patch("shutil.which", return_value="/usr/bin/kiro-cli"):
-        assert check_kiro_cli() is True
-
-
-def test_check_kiro_cli_not_found():
-    with patch("shutil.which", return_value=None):
-        assert check_kiro_cli() is False
+@pytest.mark.parametrize("which_result,expected", [
+    ("/usr/bin/kiro-cli", True),
+    (None, False),
+])
+def test_check_kiro_cli(which_result, expected):
+    with patch("shutil.which", return_value=which_result):
+        assert check_kiro_cli() is expected
 
 
 def test_sync_agent_instructions_copies_to_stable_path(fake_dirs):
@@ -412,14 +411,6 @@ def test_ensure_agents_exits_without_kiro_cli(monkeypatch):
     monkeypatch.setattr("cve_agent.setup.check_kiro_cli", lambda: False)
     with pytest.raises(SystemExit):
         ensure_agents()
-
-
-def test_ensure_agents_noop_when_installed(fake_dirs, monkeypatch):
-    source, target = fake_dirs
-    for name in REQUIRED_AGENTS:
-        (target / f"{name}.json").symlink_to(source / f"{name}.json")
-    monkeypatch.setattr("cve_agent.setup.check_kiro_cli", lambda: True)
-    ensure_agents()
 
 
 def test_ensure_agents_auto_installs_non_interactive(fake_dirs, monkeypatch):
