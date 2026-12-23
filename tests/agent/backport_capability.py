@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from shared.compat import StrEnum
 
-from .result import SecurityStatus
+from cve_agent.result import SecurityStatus
 
 CAPABILITY_SCHEMA_VERSION = 1
 SECURITY_ACCEPTED = frozenset({
