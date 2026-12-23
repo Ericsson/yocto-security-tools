@@ -822,8 +822,8 @@ def _write_report_header(f, old_patches, new_patches, method,
 
     The exact wording of these lines is a contract with
     ``tests/benchmark/bench_lib.py`` (``classify_diff_bucket``,
-    ``_common_file_count``) and ``generate_differences_report.py``; do not
-    reword them without updating both.
+    ``_common_file_count``), which defines the diff-bucket thresholds for
+    this report; do not reword them without updating it.
     """
     f.write(f"Original patches ({len(old_patches)}): "
             f"{', '.join(os.path.basename(p) for p in sorted(old_patches))}\n")
