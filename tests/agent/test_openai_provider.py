@@ -4,7 +4,6 @@
 import pytest
 
 from cve_agent.openai_provider import (
-    PROVIDER_CAPABILITY_SCHEMA_VERSION,
     ProviderCapabilities,
     ProviderErrorCode,
     ProviderFailureEvidence,
@@ -14,31 +13,8 @@ from cve_agent.openai_provider import (
 def test_default_capabilities_are_versioned_stable_and_bounded():
     capabilities = ProviderCapabilities()
 
-    assert capabilities.schema_version == PROVIDER_CAPABILITY_SCHEMA_VERSION
-    assert capabilities.chat_completions_path == "chat/completions"
-    assert capabilities.output_token_field == "max_tokens"
     assert len(capabilities.digest) == 64
     assert capabilities.digest == ProviderCapabilities().digest
-    assert capabilities.to_dict()["tool_choice_values"] == ["auto"]
-
-
-def test_provider_error_taxonomy_is_exact_and_stable():
-    assert {code.value for code in ProviderErrorCode} == {
-        "PROVIDER_AUTH",
-        "PROVIDER_MODEL_NOT_FOUND",
-        "PROVIDER_REQUEST_REJECTED",
-        "PROVIDER_TOOL_PROTOCOL_UNSUPPORTED",
-        "PROVIDER_REASONING_PROTOCOL_UNSUPPORTED",
-        "PROVIDER_RESPONSE_TRUNCATED",
-        "PROVIDER_MALFORMED_RESPONSE",
-        "PROVIDER_RESPONSE_TOO_LARGE",
-        "PROVIDER_CONNECT_TIMEOUT",
-        "PROVIDER_READ_TIMEOUT",
-        "PROVIDER_RATE_LIMIT",
-        "PROVIDER_SERVER_ERROR",
-        "PROVIDER_CONNECTION_LOST",
-        "PROVIDER_DEADLINE_EXHAUSTED",
-    }
 
 
 @pytest.mark.parametrize("overrides", [

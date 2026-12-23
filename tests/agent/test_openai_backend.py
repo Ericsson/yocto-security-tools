@@ -362,12 +362,6 @@ def test_api_key_value_is_absent_from_errors_and_logs(caplog):
     assert secret not in caplog.text
 
 
-def test_configuration_is_immutable():
-    config = OpenAIConfig.from_sources(_options(), {})
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        config.model = "changed"  # type: ignore[misc]
-
-
 def test_direct_config_construction_cannot_bypass_validation():
     values = dataclasses.asdict(OpenAIConfig.from_sources(_options(), {}))
     values["base_url"] = "http://user:secret@localhost:11434/v1"

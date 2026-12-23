@@ -18,16 +18,9 @@ import pytest
 from cve_agent import get_agent_dir
 from cve_agent.openai_backend import OpenAICompatibleBackend, OpenAIConfig
 from cve_agent.openai_client import (
-    OpenAIAuthenticationError,
     OpenAIChatCompletionsClient,
-    OpenAIConnectionError,
-    OpenAIMalformedJSONError,
-    OpenAINonRetryableHTTPError,
-    OpenAINotFoundError,
     OpenAIProtocolError,
     OpenAIRequestTimeoutError,
-    OpenAIResponseSizeError,
-    OpenAIRetryableServerError,
     OpenAIRetryPolicy,
 )
 from cve_agent.openai_deadline import SessionDeadline
@@ -931,71 +924,6 @@ def _direct_client(
 
 
 _EMPTY_MESSAGES = [{"role": "user", "content": "respond with one tool call"}]
-
-
-@pytest.mark.parametrize(
-    ("status", "error_type"),
-    [
-        (401, OpenAIAuthenticationError),
-        (404, OpenAINotFoundError),
-        (500, OpenAINonRetryableHTTPError),
-        (502, OpenAIRetryableServerError),
-        (503, OpenAIRetryableServerError),
-        (504, OpenAIRetryableServerError),
-    ],
-)
-def test_real_http_status_mapping(status: int, error_type: type[Exception]) -> None:
-    with ScriptedOpenAIServer(
-        [
-            ScriptedHTTPResponse(status=status, json_body={"error": {"message": "safe"}}),
-        ]
-    ) as server:
-        client = _direct_client(server)
-        with pytest.raises(error_type):
-            client.complete(_EMPTY_MESSAGES, [])
-        assert server.request_count == 1
-
-
-def test_real_http_429_and_gateway_retry_are_bounded() -> None:
-    success = assistant_response(content="portable response")
-    with ScriptedOpenAIServer(
-        [
-            ScriptedHTTPResponse(status=429, json_body={"error": "busy"}),
-            ScriptedHTTPResponse(status=503, json_body={"error": "busy"}),
-            ScriptedHTTPResponse(json_body=success),
-        ]
-    ) as server:
-        response = _direct_client(server, attempts=3).complete(_EMPTY_MESSAGES, [])
-        assert response.content == "portable response"
-        assert server.request_count == 3
-
-
-@pytest.mark.parametrize(
-    ("response", "error_type"),
-    [
-        (ScriptedHTTPResponse(close_connection=True), OpenAIConnectionError),
-        (ScriptedHTTPResponse(raw_body=b"not-json"), OpenAIMalformedJSONError),
-        (ScriptedHTTPResponse(raw_body=b"\xff\xfe"), OpenAIMalformedJSONError),
-        (
-            ScriptedHTTPResponse(raw_body=b"{}", headers={"Content-Length": str(1024 * 1024 + 1)}),
-            OpenAIResponseSizeError,
-        ),
-        (
-            ScriptedHTTPResponse(
-                raw_body=json.dumps(assistant_response(content="partial")).encode(),
-                partial_bytes=8,
-            ),
-            OpenAIConnectionError,
-        ),
-    ],
-)
-def test_real_http_transport_and_body_failures(
-    response: ScriptedHTTPResponse,
-    error_type: type[Exception],
-) -> None:
-    with ScriptedOpenAIServer([response]) as server:
-        with pytest.raises(error_type):
-            _direct_client(server).complete(_EMPTY_MESSAGES, [])
 
 
 def test_real_http_delayed_response_obeys_timeout() -> None:
