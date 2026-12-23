@@ -75,3 +75,32 @@ def test_no_subsequent_patches_returns_only_target(tmp_path):
 
     assert removed == ["CVE-2025-60018.patch"]
     assert "eagain.patch" in recipe.read_text()
+
+
+def test_keep_patches_survive_removal_of_earlier_patch(tmp_path):
+    """A later patch named in ``keep`` stays in SRC_URI; other later patches go.
+
+    expat's CVE-2026-41080-03 adds XML_SetHashSalt16Bytes, which python3's
+    CVE-2026-7210 patch calls; removing it with the later expat patches broke
+    python3-native and with it every image build for that test case.
+    """
+    recipe = tmp_path / "recipe.bb"
+    recipe.write_text(
+        'SRC_URI = "file://a.patch \\\n'
+        '           file://CVE-2026-25210-01.patch \\\n'
+        '           file://CVE-2026-32776.patch \\\n'
+        '           file://CVE-2026-41080-01.patch \\\n'
+        '           file://CVE-2026-41080-02.patch \\\n'
+        '           file://CVE-2026-45186-01.patch"\n'
+    )
+
+    removed = remove_patches_from_position(
+        str(recipe), "CVE-2026-25210-01.patch", keep=("CVE-2026-41080",))
+
+    assert removed == ["CVE-2026-25210-01.patch", "CVE-2026-32776.patch",
+                       "CVE-2026-45186-01.patch"]
+    assert recipe.read_text() == (
+        'SRC_URI = "file://a.patch \\\n'
+        '           file://CVE-2026-41080-01.patch \\\n'
+        '           file://CVE-2026-41080-02.patch"\n'
+    )
