@@ -58,6 +58,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _plot_common import caption as _caption  # noqa: E402
+from _plot_common import require_matplotlib  # noqa: E402
+
 # --- Outcome taxonomy -------------------------------------------------------
 #
 # One bucket per distinct status the shell runner can write to the CSV (see
@@ -400,11 +405,6 @@ def recipe_breakdown(rows: list[dict[str, str]]) -> dict[str, Counter[str]]:
 # --- Charts ------------------------------------------------------------------
 
 
-def _caption(fig, text: str) -> None:
-    """Attach a small explanatory caption under a figure."""
-    fig.text(0.01, 0.01, text, fontsize=7.5, color='#555555', ha='left', va='bottom')
-
-
 def plot_status_distribution(counts: Counter[str], out_path: Path) -> None:
     """Horizontal bar chart of every raw ``status`` value, colored by family.
 
@@ -618,14 +618,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    try:
-        import matplotlib  # noqa: F401
-    except ImportError:
-        print('error: matplotlib is required for this script but is not installed.\n'
-              'This is a standalone dev tool; matplotlib is intentionally not a runtime\n'
-              'dependency of yocto-security-tools. Install it with:\n\n'
-              '    pip install matplotlib\n', file=sys.stderr)
-        raise SystemExit(1) from None
+    require_matplotlib()
 
     if not args.results_dir.is_dir():
         raise SystemExit(f'error: {args.results_dir} is not a directory')

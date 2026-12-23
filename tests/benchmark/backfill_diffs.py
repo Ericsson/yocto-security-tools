@@ -53,6 +53,7 @@ from tests.benchmark.bench_lib import (  # noqa: E402
     parse_skip_reason,
     scope_diff_to_common_files,
 )
+from tests.benchmark.bench_lib import reference_patches as _reference_patches  # noqa: E402
 from tests.benchmark.benchmark_manifest import resolve_backend_identity  # noqa: E402
 from tests.integration.test_utils import compare_patches_detailed  # noqa: E402
 
@@ -89,13 +90,7 @@ def reference_patches(results_dir: Path, cve_id: str) -> list[Path]:
     recipe's original patches, excluding generated copies and the comparison
     outputs that live in the same directory.
     """
-    candidates = []
-    for path in sorted(results_dir.glob(f"bench_{cve_id}_*.patch")):
-        name = path.name
-        if name.endswith("_diff.patch") or "_agent_" in name:
-            continue
-        candidates.append(path)
-    return candidates
+    return _reference_patches(results_dir, cve_id, "bench")
 
 
 def candidate_patch(artifact_dir: Path) -> Path | None:
