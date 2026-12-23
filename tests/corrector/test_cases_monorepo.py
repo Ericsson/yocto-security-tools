@@ -4,7 +4,8 @@
 
 Shell test mapping:
   Test 9  -> test_monorepo_strip_level (CVE-2024-47539 / gstreamer1.0-plugins-good)
-  Test 13 -> test_monorepo_with_build (CVE-2024-44331 / gstreamer1.0-rtsp-server)
+  Test 13 -> covered by test_monorepo_build_verification (same monorepo +
+             build combination, no distinct behavior of its own)
   Test 17 -> test_monorepo_build_verification (CVE-2024-47539 / gstreamer1.0-plugins-good)
 """
 
@@ -112,39 +113,6 @@ class TestMonorepoStripLevel:
         assert_no_patches_removed(before, after)
         assert_patch_correctness(meta, cve_id,
                                  expected_files={'gst/rtpmanager/file.c'})
-
-
-class TestMonorepoWithBuild:
-    """Test 13: Monorepo with build step (agent perspective)."""
-
-    def test_monorepo_with_build(self, make_upstream_repo, make_workspace,
-                                 make_meta_layer, mock_bitbake_env, tmp_path):
-        recipe = 'gstreamer1.0-rtsp-server'
-        mirror_name = 'gst-plugins-bad'
-        ws, bare, hashes = _make_monorepo(
-            make_upstream_repo, make_workspace, tmp_path,
-            recipe, mirror_name, '1.22.0')
-
-        meta = make_meta_layer(recipe, '1.22.0')
-        build_called = mock_bitbake_env(ws, meta, recipe, '1.22.0')
-
-        cve_id = 'CVE-2024-44331'
-        cve_data = {cve_id: {
-            'name': recipe, 'hashes': hashes,
-            'hash_details': [{'hash': hashes[0],
-                              'url': f'https://gitlab.freedesktop.org/gstreamer/gstreamer/-/commit/{hashes[0]}',
-                              'source': 'test'}]}}
-
-        config = WorkflowConfig(
-            mirror_path=bare, mirror_dir=bare.parent, meta_layer=meta,
-            skip_build=False, clean=False, skip_ptest=True,
-            edit_mode=False, skip_cve_applicability=True)
-
-        exit_code = _run_workflow(cve_data, cve_id, config)
-
-        assert exit_code == 0
-        assert len(build_called) > 0, "devtool build was not called"
-        assert_patch_naming(meta, cve_id, expect_series=False)
 
 
 class TestMonorepoBuildVerification:

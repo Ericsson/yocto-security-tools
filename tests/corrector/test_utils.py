@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Ericsson AB
 # SPDX-License-Identifier: MIT
 """Tests for cve_corrector.utils — logging and command execution."""
+import logging
 import subprocess
 from unittest.mock import MagicMock, patch
 
@@ -15,9 +16,10 @@ class TestSetupLogging:
 
     def test_verbose_flag(self, tmp_path):
         setup_logging("CVE-1", tmp_path, verbose=False)
-        # Console handler should be INFO level when not verbose
+        # Console handler should be INFO level when not verbose.
         console = [h for h in logger.handlers if not hasattr(h, 'baseFilename')]
         assert console
+        assert console[0].level == logging.INFO
 
 
 class TestRunCmd:
