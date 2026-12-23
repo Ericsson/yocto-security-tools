@@ -3,10 +3,10 @@
 ## Project Identity
 
 - **Name**: yocto-security-tools
-- **Version**: 1.2 (see `pyproject.toml`; patch version bumps automatically on every merge to `main`)
+- **Version**: 1.5 (see `pyproject.toml`; patch version bumps automatically on every merge to `main`)
 - **License**: MIT (Ericsson AB)
 - **Repository**: https://github.com/Ericsson/yocto-security-tools
-- **Language**: Python ≥3.10 (`requires-python`)
+- **Language**: Python ≥3.11 (`requires-python`)
 - **Build System**: setuptools (pyproject.toml)
 
 ## Purpose
@@ -51,14 +51,14 @@ graph TB
 
 | Layer | Technology |
 |-------|-----------|
-| Language | Python 3.10–3.14, plus experimental 3.15-dev in CI |
+| Language | Python 3.11–3.15 (CI matrix) |
 | Runtime deps | `requests` (HTTP), `packaging` (version parsing) |
 | Dev deps | `pytest`, `pytest-cov`, `mypy`, `ruff` |
 | Build | setuptools ≥68.0 |
-| CI | GitHub Actions (matrix: 3.10–3.14 required, 3.15-dev experimental/`continue-on-error`) |
+| CI | GitHub Actions (matrix: 3.11–3.15, all required, `fail-fast: false`) |
 | Pre-commit | ruff (lint+format), mypy |
-| Type checking | mypy (`python_version = "3.10"`, check_untyped_defs, ignore_missing_imports) |
-| Linting | ruff (E, F, W, I, UP, B, SIM rules, 100 char line, E501 ignored) — note: `target-version = "py39"` in `pyproject.toml` is a legacy holdover even though `requires-python` is 3.10+ |
+| Type checking | mypy (`python_version = "3.11"`, check_untyped_defs, ignore_missing_imports) |
+| Linting | ruff (E, F, W, I, UP, B, SIM rules, 100 char line, E501 ignored) (`target-version = "py311"`) |
 
 ## Storage Model
 

@@ -4,7 +4,7 @@
 
 ## Project Summary
 
-**yocto-security-tools** is a Python 3.10+ toolchain for automated CVE management in Yocto/OpenEmbedded. It provides four CLI tools: metadata extraction, OE backport generation, patch application, and AI-assisted conflict resolution. The codebase has five Python packages (`shared`, `cve_metadata_extractor`, `cve_oe_backport`, `cve_corrector`, `cve_agent`) with a strict acyclic dependency graph and a plugin system for extensibility.
+**yocto-security-tools** is a Python 3.11+ toolchain for automated CVE management in Yocto/OpenEmbedded. It provides four CLI tools: metadata extraction, OE backport generation, patch application, and AI-assisted conflict resolution. The codebase has five Python packages (`shared`, `cve_metadata_extractor`, `cve_oe_backport`, `cve_corrector`, `cve_agent`) with a strict acyclic dependency graph and a plugin system for extensibility.
 
 ## Documentation Files
 
@@ -35,13 +35,15 @@
 
 ### Exit Code Quick Reference
 - **0**: Success | **1**: Conflict (recoverable) | **3**: Ptest fail (recoverable) | **4**: Build fail (recoverable)
-- **2, 5–12, 16, 17**: Unrecoverable errors | **13–15**: Agent-specific errors
+- **2, 5–12, 16, 17**: Unrecoverable errors (8, 10, 12, 16 are reported as SKIPPED; 11 goes through the not-applicable handler) | **13–15**: Agent-specific errors
 
 ### File Format Quick Reference
 - `cve-metadata.json`: Dict keyed by CVE ID → `{name, hashes, hash_details, series, patches}`
 - `<state_dir>/<recipe>.json`: Serialized `WorkflowState` for resume
 - `knowledge.json`: Array of `ResolutionPattern` objects
 - `conclusion.json`: AI output when CVE not applicable
+
+User-facing guides live in the repo's `docs/` directory (per tool, plus result schema, handoff, preflight, semantic validation, artifacts). Prefer them for operator-level detail; use this summary for navigation.
 
 ## How to Use This Documentation
 

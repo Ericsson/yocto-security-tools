@@ -11,6 +11,7 @@
 │   ├── paths.py                 # XDG Base Directory paths (data_dir, cache_dir)
 │   ├── json_cache.py            # Gzip-compressed JSON cache (atomic writes)
 │   ├── atomic.py                # Atomic text/bytes file writes (temp sibling + os.replace)
+│   ├── git_runner.py            # Shared git/subprocess helpers (run_capture, run_git_stdout)
 │   ├── handoff.py               # Corrector-to-agent repository state contract
 │   ├── patch.py                 # Shared patch metadata and format-patch helpers
 │   ├── plugins.py               # load_plugins(): extra/ *.py auto-discovery with
@@ -55,6 +56,8 @@
 │   └── instructions/           # Per-phase workflow fragments embedded into
 │                               # context.md by exit code (conflict/build/ptest)
 ├── extra/                       # Plugin directory (.gitignore'd .py files)
+├── docs/                        # Per-tool and per-feature user docs
+├── fuzz/ , tools/               # ClusterFuzzLite targets; benchmark plotting scripts
 └── tests/{agent,backport,corrector,extractor,shared,benchmark,integration}/
     └── benchmark/                # cve-agent model benchmark (see its own README.md)
         ├── run_benchmark.sh      # Orchestrator: fixed CVE roster x models, then AI judge
@@ -127,7 +130,7 @@ Before creating or amending any commit, run the full CI pipeline locally:
 
 ```sh
 ruff check .
-mypy cve_agent cve_corrector cve_metadata_extractor shared
+mypy cve_agent cve_corrector cve_metadata_extractor cve_oe_backport shared
 pytest --cov --cov-report=term-missing
 ```
 
