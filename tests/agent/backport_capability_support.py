@@ -13,15 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from cve_agent import get_agent_dir
-from cve_agent.artifacts import RunArtifacts, verify_artifact_manifest
+from cve_agent.artifacts import RunArtifacts
 from cve_agent.backend import SessionResult, resolve_backend_selector
-from cve_agent.backport_capability import (
-    CapabilityCase,
-    CapabilityDecision,
-    CapabilityEvidence,
-    CapabilityExpectation,
-    evaluate_capability_attempt,
-)
 from cve_agent.openai_backend import OpenAICompatibleBackend
 from cve_agent.openai_host_tools import BuildCommandResult, OpenAIHostToolRuntime
 from cve_agent.result import (
@@ -38,6 +31,15 @@ from cve_agent.semantic_validation import (
     validate_semantic_result,
 )
 from shared import build_git_env
+
+from .artifact_support import verify_artifact_manifest
+from .backport_capability import (
+    CapabilityCase,
+    CapabilityDecision,
+    CapabilityEvidence,
+    CapabilityExpectation,
+    evaluate_capability_attempt,
+)
 
 _REPRODUCER_NAME = "capability_reproducer"
 _FIXTURE_ENV = {

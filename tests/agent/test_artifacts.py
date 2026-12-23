@@ -14,17 +14,14 @@ from unittest.mock import patch
 import pytest
 
 from cve_agent import AgentConfig, CveResult, ResultStatus
-from cve_agent.artifacts import (
-    ArtifactError,
-    RunArtifacts,
-    recover_jsonl,
-    verify_artifact_manifest,
-)
+from cve_agent.artifacts import ArtifactError, RunArtifacts
 from cve_agent.knowledge import KnowledgeBase
 from cve_agent.openai_deadline import SessionDeadline
 from cve_agent.openai_loop import JSONLTranscript
 from cve_agent.orchestrator import process_single_cve
 from cve_agent.session import _capture_final_repository_artifacts
+
+from .artifact_support import recover_jsonl, verify_artifact_manifest
 
 
 def _events(path: Path) -> list[dict[str, object]]:
