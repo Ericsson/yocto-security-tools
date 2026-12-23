@@ -4,7 +4,7 @@
 
 | Package | Version Constraint | Purpose | Used By |
 |---------|-------------------|---------|---------|
-| `requests` | ≥2.28, <3 | HTTP client for CVE source APIs | cve_metadata_extractor (OSV, Ubuntu, Debian snapshot, GitHub PR) |
+| `requests` | ≥2.28, <3 | HTTP client for CVE source APIs | cve_metadata_extractor (OSV, Debian snapshot, GitHub PR) |
 | `packaging` | ≥23.0, <27 | PEP 440 version parsing and comparison | cve_corrector (tag matching via `Version` class) |
 
 **Design principle**: Only two runtime dependencies. The project intentionally avoids adding more — standard library is preferred for anything achievable without external packages.
@@ -35,7 +35,6 @@
 |---------|-----|---------|------|
 | GitHub API | api.github.com | extractor (PR commits) | `GITHUB_TOKEN` |
 | OSV API | api.osv.dev | extractor | None |
-| Ubuntu Security API | ubuntu.com | extractor — **deprecated, disabled by default**; opt in with `--ubuntu-api` | None |
 | Debian Snapshot | snapshot.debian.org | extractor | None |
 | OE Mailing List | (configurable) | extractor | `OPENEMBEDDED_TOKEN` |
 

@@ -222,8 +222,6 @@ Options:
   --no-debian / --no-osv / --no-cvelistv5
                           Disable specific sources
   --no-uct                Disable the local Ubuntu CVE Tracker clone (default source; on by default)
-  --ubuntu-api            Opt in to the legacy, deprecated Ubuntu Security API (off by default, rate-limited on batch runs)
-  --no-ubuntu             Accepted but a no-op — the legacy API is already off by default; warns and does nothing
   --config FILE           Override config.json path
 ```
 
