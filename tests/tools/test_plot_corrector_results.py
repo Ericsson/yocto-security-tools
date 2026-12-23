@@ -194,20 +194,14 @@ class TestReadResultsCsv:
         assert [r['cve_id'] for r in rows] == ['CVE-2024-0001', 'CVE-2024-0002']
 
     def test_missing_file_raises_system_exit(self, tmp_path):
-        try:
+        with pytest.raises(SystemExit):
             read_results_csv(tmp_path / 'does_not_exist.csv')
-            raise AssertionError('expected SystemExit')
-        except SystemExit:
-            pass
 
     def test_header_only_csv_raises_system_exit(self, tmp_path):
         path = tmp_path / 'results_full.csv'
         path.write_text('cve_id,recipe,status\n', encoding='utf-8')
-        try:
+        with pytest.raises(SystemExit):
             read_results_csv(path)
-            raise AssertionError('expected SystemExit')
-        except SystemExit:
-            pass
 
 
 class TestFindResultsCsv:
@@ -223,20 +217,14 @@ class TestFindResultsCsv:
         assert path == tmp_path / 'results_full-enriched.csv'
 
     def test_no_candidates_raises_system_exit(self, tmp_path):
-        try:
+        with pytest.raises(SystemExit):
             find_results_csv(tmp_path, None)
-            raise AssertionError('expected SystemExit')
-        except SystemExit:
-            pass
 
     def test_ambiguous_candidates_raise_system_exit_rather_than_guessing(self, tmp_path):
         (tmp_path / 'results_full.csv').write_text('x\n', encoding='utf-8')
         (tmp_path / 'results_full-enriched.csv').write_text('x\n', encoding='utf-8')
-        try:
+        with pytest.raises(SystemExit):
             find_results_csv(tmp_path, None)
-            raise AssertionError('expected SystemExit')
-        except SystemExit:
-            pass
 
 
 def _review_rows():
@@ -381,15 +369,6 @@ class TestToolFailures:
         assert ordered.index(FAMILY_PREEXISTING_FAILED) < ordered.index(
             FAMILY_TOOL_FAILED) < ordered.index(FAMILY_AI_FAILED)
 
-    def test_all_charts_render_with_the_tool_family(self, tmp_path):
-        pytest.importorskip('matplotlib')
-        rows = apply_failure_codes(_failure_rows())
-        counts = status_counts(rows)
-        plot_status_distribution(counts, tmp_path / 'a.png')
-        plot_family_breakdown(family_counts(counts), len(rows), tmp_path / 'b.png')
-        plot_recipe_breakdown(recipe_breakdown(rows), tmp_path / 'c.png')
-        assert all((tmp_path / n).stat().st_size > 0 for n in ('a.png', 'b.png', 'c.png'))
-
 
 class TestToolFailuresInTheCommand:
     def test_the_command_reports_the_tool_family(self, tmp_path):
@@ -438,19 +417,26 @@ class TestReadJudgeCsv:
             read_judge_csv(path)
 
 
-class TestJudgedCharts:
-    """The three charts render with judged families (skipped without matplotlib)."""
+def _rows_with_tool_failures():
+    return apply_failure_codes(_failure_rows())
 
-    def test_all_charts_render(self, tmp_path):
-        pytest.importorskip('matplotlib')
-        rows = apply_judge(_review_rows(), {'CVE-1': 'stylistic', 'CVE-2': 'meaningful',
-                                            'CVE-3': 'no-patch'})
-        counts = status_counts(rows)
-        grouped = family_counts(counts)
-        plot_status_distribution(counts, tmp_path / 'a.png')
-        plot_family_breakdown(grouped, len(rows), tmp_path / 'b.png')
-        plot_recipe_breakdown(recipe_breakdown(rows), tmp_path / 'c.png')
-        assert all((tmp_path / name).stat().st_size > 0 for name in ('a.png', 'b.png', 'c.png'))
+
+def _rows_with_judged_reviews():
+    return apply_judge(_review_rows(), {'CVE-1': 'stylistic', 'CVE-2': 'meaningful',
+                                        'CVE-3': 'no-patch'})
+
+
+@pytest.mark.parametrize('rows_factory', [_rows_with_tool_failures, _rows_with_judged_reviews],
+                         ids=['tool_family', 'judged_reviews'])
+def test_all_charts_render(tmp_path, rows_factory):
+    """The three charts render for both the tool-failure and judged-review families."""
+    pytest.importorskip('matplotlib')
+    rows = rows_factory()
+    counts = status_counts(rows)
+    plot_status_distribution(counts, tmp_path / 'a.png')
+    plot_family_breakdown(family_counts(counts), len(rows), tmp_path / 'b.png')
+    plot_recipe_breakdown(recipe_breakdown(rows), tmp_path / 'c.png')
+    assert all((tmp_path / name).stat().st_size > 0 for name in ('a.png', 'b.png', 'c.png'))
 
 
 class TestBarLabels:

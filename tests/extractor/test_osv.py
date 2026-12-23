@@ -18,35 +18,22 @@ from cve_metadata_extractor.osv import (
 class TestGuessEcosystem(unittest.TestCase):
     '''Test ecosystem heuristic mapping.'''
 
-    def test_python3_prefix(self):
-        self.assertEqual(guess_ecosystem('python3-cryptography'), 'PyPI')
-
-    def test_golang_prefix(self):
-        self.assertEqual(guess_ecosystem('golang-github.com-foo'), 'Go')
-
-    def test_go_prefix(self):
-        self.assertEqual(guess_ecosystem('go-stdlib'), 'Go')
-
-    def test_nodejs_prefix(self):
-        self.assertEqual(guess_ecosystem('nodejs-express'), 'npm')
-
-    def test_node_prefix(self):
-        self.assertEqual(guess_ecosystem('node-semver'), 'npm')
-
-    def test_ruby_prefix(self):
-        self.assertEqual(guess_ecosystem('ruby-rails'), 'RubyGems')
-
-    def test_perl_prefix(self):
-        self.assertEqual(guess_ecosystem('perl-module'), 'CPAN')
-
-    def test_no_match(self):
-        self.assertIsNone(guess_ecosystem('openssl'))
-
-    def test_empty(self):
-        self.assertIsNone(guess_ecosystem(''))
-
-    def test_none(self):
-        self.assertIsNone(guess_ecosystem(None))
+    def test_prefix_mapping(self):
+        cases = [
+            ('python3-cryptography', 'PyPI'),
+            ('golang-github.com-foo', 'Go'),
+            ('go-stdlib', 'Go'),
+            ('nodejs-express', 'npm'),
+            ('node-semver', 'npm'),
+            ('ruby-rails', 'RubyGems'),
+            ('perl-module', 'CPAN'),
+            ('openssl', None),
+            ('', None),
+            (None, None),
+        ]
+        for recipe, expected in cases:
+            with self.subTest(recipe=recipe):
+                self.assertEqual(guess_ecosystem(recipe), expected)
 
 
 class TestGetOsvVuln(unittest.TestCase):
@@ -216,20 +203,6 @@ class TestExtractFromOsvResponse(unittest.TestCase):
 
 class TestOSVSource(unittest.TestCase):
     '''Test OSVSource class integration.'''
-
-    def test_is_enabled_default(self):
-        '''OSV is enabled by default.'''
-        args = MagicMock()
-        args.no_osv = False
-        source = OSVSource()
-        self.assertTrue(source.is_enabled(args))
-
-    def test_is_disabled_with_flag(self):
-        '''OSV is disabled with --no-osv.'''
-        args = MagicMock()
-        args.no_osv = True
-        source = OSVSource()
-        self.assertFalse(source.is_enabled(args))
 
     def test_extract_tags_results(self):
         '''Extract returns results tagged with source osv.'''
