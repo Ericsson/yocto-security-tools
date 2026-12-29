@@ -4,7 +4,7 @@ name = "yocto-security-tools"
 version = "1.5"
 description = "Standalone CVE management tools for Yocto/OpenEmbedded — find fix commits, automate backporting, and resolve conflicts with AI"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
     {name = "Daniel Turull (Ericsson AB)"},
