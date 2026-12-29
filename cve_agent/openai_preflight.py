@@ -8,8 +8,9 @@ import os
 import stat
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
+
+from shared.compat import StrEnum
 
 from .openai_deadline import RuntimeTimeoutError, SessionDeadline
 from .openai_git_tools import (

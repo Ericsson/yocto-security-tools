@@ -14,9 +14,11 @@ import fcntl
 import json
 import os
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from shared.compat import UTC
 
 from . import DEFAULT_KNOWLEDGE_PATH
 from .git import get_changed_files, run_git_stdout

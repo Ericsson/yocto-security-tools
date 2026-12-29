@@ -22,9 +22,10 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import StrEnum
 from pathlib import Path
 from typing import IO
+
+from shared.compat import StrEnum
 
 from .result import (
     BuildStatus,

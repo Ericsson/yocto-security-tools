@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import StrEnum
+
+from shared.compat import StrEnum
 
 RESULT_SCHEMA_VERSION = 2
 

@@ -3,10 +3,11 @@
 """Common utilities for CVE corrector."""
 import logging
 import subprocess
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from shared import build_git_env
+from shared.compat import UTC
 from shared.git_runner import is_git_cmd
 from shared.git_runner import run_capture as run_cmd_capture  # noqa: F401  (re-exported)
 

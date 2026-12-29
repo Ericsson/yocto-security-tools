@@ -12,10 +12,11 @@ import os
 import signal
 import sys
 from collections.abc import MutableMapping
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
+from shared.compat import UTC
 from shared.git_runner import resolve_git_identity
 from shared.paths import data_dir
 
