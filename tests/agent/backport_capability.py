@@ -13,9 +13,8 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from shared.compat import StrEnum
-
 from cve_agent.result import SecurityStatus
+from shared.compat import StrEnum
 
 CAPABILITY_SCHEMA_VERSION = 1
 SECURITY_ACCEPTED = frozenset({
