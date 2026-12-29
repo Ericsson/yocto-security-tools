@@ -14,8 +14,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 
 from shared import build_git_env
-from shared.compat import StrEnum
 from shared.atomic import atomic_write_text
+from shared.compat import StrEnum
 from shared.handoff import _suffix_related
 
 from .utils import run_cmd_capture
