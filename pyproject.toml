@@ -19,6 +19,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -70,7 +71,7 @@ skip_empty = true
 fail_under = 65
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.10"
 warn_return_any = false
 warn_unused_configs = true
 disallow_untyped_defs = false
@@ -82,7 +83,7 @@ module = ["cve_metadata_extractor.*", "cve_oe_backport.*"]
 disable_error_code = ["var-annotated"]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py310"
 line-length = 100
 
 [tool.ruff.lint]

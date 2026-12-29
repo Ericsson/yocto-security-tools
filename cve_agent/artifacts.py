@@ -15,10 +15,11 @@ import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import IO
 
+from shared.compat import UTC
 from shared.paths import data_dir
 
 from .openai_redaction import redact_openai_text

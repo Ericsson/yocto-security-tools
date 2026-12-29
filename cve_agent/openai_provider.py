@@ -7,7 +7,8 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass
-from enum import StrEnum
+
+from shared.compat import StrEnum
 
 PROVIDER_CAPABILITY_SCHEMA_VERSION = 1
 MAX_PROVIDER_PATH_BYTES = 128

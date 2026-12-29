@@ -11,10 +11,11 @@ import difflib
 import re
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from types import TracebackType
 
+from shared.compat import UTC
 from shared.git_runner import (
     copy_missing_files_from_devtool,
     force_checkout_branch,

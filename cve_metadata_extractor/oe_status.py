@@ -11,12 +11,13 @@ import json
 import logging
 import os
 import subprocess
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
 
 from shared import TEXT_ENCODING, TEXT_ERRORS
+from shared.compat import UTC
 
 from .config import load_config as _load_cfg
 

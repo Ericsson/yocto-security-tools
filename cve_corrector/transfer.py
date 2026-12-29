@@ -12,10 +12,10 @@ import stat
 import subprocess
 import tempfile
 from dataclasses import asdict, dataclass
-from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
 from shared import build_git_env
+from shared.compat import StrEnum
 
 from .utils import run_cmd_capture
 
